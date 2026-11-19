@@ -3,7 +3,7 @@
 C++ / Windhawk 2.0 mods + PowerShell 7 test tools
 <directory>
 mods/ - Windhawk mod sources (9 files: 8 sources - start-menu-legacy-swipe, touch-gesture-bridge, touch-gesture-consumer, touch-gesture-probe, msgprobe, inputprobe, start_gesture_shared.h, swipe_ipc_shared.h - plus AGENTS.md)
-tools/ - PowerShell probes, injectors and animation harnesses (16 files: 15 scripts - screenshot, start_menu, inject_swipe, touch_common, touch_hold, follow_hold, inject_swipe_holds, measure_swipe, read_shared_gesture, probe_cursor_follow, ipc, native_flyout_frames, native_flyout_track, fit_settle_spring, settle_track - plus AGENTS.md)
+tools/ - PowerShell probes, injectors and animation harnesses (17 files: 16 scripts - screenshot, start_menu, inject_swipe, touch_common, touch_hold, follow_hold, inject_swipe_holds, measure_swipe, read_shared_gesture, probe_cursor_follow, ipc, native_flyout_frames, native_flyout_track, fit_settle_spring, settle_track, early_open_track - plus AGENTS.md)
 artifacts/ - captured measurements (8 files: cursor-follow, gesture-shared, native-flyout-close, native-flyout-open, settle-trace, start-window, inputprobe.dll and AGENTS.md)
 docs/ - technical documentation (10 files: index README, input, gesture, animation, geometry, ipc, lifecycle, testing, limits - plus AGENTS.md)
 </directory>
@@ -13,7 +13,7 @@ README.zh-CN.md - the Chinese page of the user-facing quick start
 .gitignore - Windhawk/MSVC build outputs and local logs
 </config>
 
-Two mods ship together: `mods/start-menu-legacy-swipe.wh.cpp` (0.33.0) runs in
+Two mods ship together: `mods/start-menu-legacy-swipe.wh.cpp` (0.35.0) runs in
 `StartMenuExperienceHost.exe` and reads the digitizer through Raw Input because
 every XAML/DirectManipulation source on this UI is empty (see docs/input.md). The
 tracked contact is named by the HID Contact Identifier (`0x0D/0x51`) when the
@@ -54,7 +54,18 @@ contact with none adopted, both from their own down point), the late release
 record below, or the keyboard settle. A tap or a finger resting at the edge has
 not travelled 24 DIP and is not promoted. `gestureOwnsProgress` is
 `g_reveal.active`, that takeover itself and never a candidate, so a candidate the
-open never reaches cannot take the animation away. A contact that lifts before
+open never reaches cannot take the animation away. A pull can also open the menu
+itself — the same 60 ms Windows tap a close uses, sent when the candidate has
+travelled 24 DIP, with the mapped position written through the cloak from then
+on so the presented frame is already at the finger — and that switch
+(`early=1`) is off by default because it is measured unsafe: the tap's open
+lands 63-94 ms after the key press (78-94 ms after the contact's first report),
+and
+the touch that caused the pull also started the shell's own edge gesture, which
+ends by hiding a menu that is already open (`hide reason=1` in the bridge log,
+then a close settle here). A pull would therefore end with the menu closed. The
+tap's deadline (`kEarlyOpenDeadlineMs`, 350 ms) only hands the pull back to the
+shell's paths; it cannot undo that Hide. A contact that lifts before
 the shell opens the menu keeps its travel, mapped position and end speed —
 measured at the release over the same 8-30 ms window — in one `RevealLateRelease`
 record for `kLateRevealWindowMs` (300 ms; the shell's open arrived 107-251 ms

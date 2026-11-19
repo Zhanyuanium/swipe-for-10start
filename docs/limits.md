@@ -61,6 +61,29 @@
   rest, so that pull pauses and then opens instead of carrying the hand. The
   record also needs 24 DIP of travel and a measured distance; a shorter release
   has nothing to carry.
+- The mod can open the menu itself instead of waiting for the shell: the same
+  60 ms Windows tap a close uses, sent when the candidate has travelled 24 DIP,
+  with the mapped position written through the cloak from then on. Measured, and
+  the reason the switch (`early=1`) is off by default: the tap's open lands
+  63-94 ms after the key press (the shell opens on the key-up), the first
+  presented frame shows the panel at top 1329-1400 px while the finger is at
+  1102-1255 px (the reports of the 60 ms hold are processed after it, so the
+  panel arrives 50-150 px below the finger), and then the touch that caused the
+  pull also started the shell's own edge gesture, which ends by hiding a menu
+  that is already open. The bridge log shows `show c=16` for the tap's open and
+  then `hide reason=1` with `state=0 ... Hide`; this side answers with a close
+  settle (`debug retract from=0.58-0.63`), and the frames show the panel from
+  87 ms until that Hide lands at 370-382 ms. In five measured pulls the menu was
+  gone before or shortly after the lift, so a pull ends with the menu closed.
+  The tap's 350 ms deadline only hands the pull back to the shell's paths
+  (`reveal open early failed reason=no-open`); no part of this mod can recall
+  that Hide, and the bridge may not skip it (every path calls the original).
+- The first contact a fresh process injects is not a faithful finger for the
+  Start toggle: the tap of that first pull opened the menu 210-328 ms after the
+  key press, while the second and later contacts opened it at 78-94 ms, in every
+  measured batch. `tools/early_open_track.ps1` therefore spends one marked
+  warm-up pull; a measurement that ignores this reads the first-contact delay as
+  the tap's latency.
 - The scroll gate is a survey of at most six regions. A viewer beyond the sixth
   is dropped and only the deepest six are kept
   (`scroller overflow (kept 6 deepest regions)`), so a press inside the dropped

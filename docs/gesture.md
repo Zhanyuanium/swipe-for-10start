@@ -94,6 +94,27 @@ Instead the mod takes over after the shell opens the window:
   fresh open runs one animation, never two and never none, and a settle whose
   start already equals its target inserts that value for every keyframe, so a
   `remaining=0` no-op moves nothing.
+- **The menu the mod opens itself is measured unsafe on this shell.** A pull can
+  open the menu instead of waiting for the shell: the same 60 ms Windows tap a
+  close uses, sent when the candidate has travelled 24 DIP, with the mapped
+  position written through the cloak from then on so the frame the shell
+  presents is already at the finger. Measured over three pulls: the tap's open
+  landed 63-94 ms after the key press (78-94 ms after the contact's first report;
+  the shell opens on the key-up) and the first presented frame showed the panel
+  at top 1329-1400 px, Progress 0.51-0.55, while the finger was at 1102-1255 px —
+  the panel arrives 50-150 px below the finger, because the reports of the 60 ms
+  hold are processed after it. But the touch that caused the pull also started
+  the shell's own edge gesture, and that gesture ends by hiding a menu that is
+  already open: the bridge log shows `show c=16` for the tap's open and then
+  `hide reason=1` with `state=0 ... Hide`, this side answers with a close settle
+  (`debug retract from=0.58-0.63`), and the frames show the panel from 87 ms
+  until that Hide lands at 370-382 ms. In five measured pulls the menu the tap
+  opened was gone before or shortly after the lift, so a pull would end with the
+  menu closed. The switch `early=1` (debug command) reproduces the measurement;
+  the shipping default is `early=0`, and the shell's own open is the only safe
+  one. The tap's 350 ms deadline (`kEarlyOpenDeadlineMs`) hands a pull whose tap
+  produced nothing back to the three paths above, with `reveal open early
+  failed reason=no-open`; it cannot recall the shell's Hide.
 - A fast pull can also end before the shell opens the menu. On this machine the
   closed→open transition landed 107-251 ms after the release — 242-251 ms for
   ten fast pulls, 107-117 ms for short slow ones — and by then the candidate had

@@ -2,7 +2,7 @@
 // @id              start-menu-legacy-swipe
 // @name            Legacy Start Edge Swipe
 // @description     Touch or pen swipe from the taskbar edge opens and dismisses the legacy Start menu
-// @version         0.33.0
+// @version         0.35.0
 // @author          Zhanyuanium
 // @include         StartMenuExperienceHost.exe
 // @architecture    x86-64
@@ -397,7 +397,22 @@ What it does:
   adopted: the same pull continues from the panel's live position at the finger
   (`reveal adopt ...`), never from 0, and a tap is not adopted because it has no
   travel. EP opens the menu by
-  itself once the contact passes its own edge threshold. The open transition then
+  itself once the contact passes its own edge threshold. A pull can also open the
+  menu itself, with the same 60 ms Windows tap a close uses, and that is measured
+  unsafe on this shell: the tap's open arrives 94 ms after the contact's first
+  report (`reveal open early tap ...`, then `reveal open early open
+  dt_tap=78 dt_down=94`), but the touch that caused the pull also started the
+  shell's own edge gesture, and that gesture ends by hiding a menu that is
+  already open. The bridge log shows `show c=16` for the tap's open and then
+  `hide reason=1` with `state=0 ... Hide`; this side answers with a close settle
+  (`debug retract from=0.62`), and the frames show the panel from 94 ms until the
+  Hide lands. The switch `early=1` therefore exists only to reproduce the
+  measurement, and `early=0` is what ships. While that switch is on, the mapped
+  position is also written through the cloak from the tap on, so the frame the
+  shell presents is already at the finger and the follow continues from that
+  value: the panel appears at the pre-written position (`reveal takeover
+  from=0.342`, top 1704 px) instead of at whatever the previous close left.
+  The open transition then
   runs exactly one of three paths, in this order: a live takeover (a still-down,
   moving finger — a candidate is promoted at the open instead of waiting for a
   report it might not get, and a contact without one is adopted), the late
@@ -723,6 +738,16 @@ Debug channel (kept in the build):
   - `pwsh -File tools\ipc.ps1 anim=0` suppresses the shell's open storyboard;
     `anim=1` restores it. The default is `anim=1`, because suppression leaves
     the pane undrawn.
+  - `pwsh -File tools\ipc.ps1 early=1` lets a pull open the menu itself, with the
+    same 60 ms Windows tap a close uses, as soon as the candidate has travelled
+    24 DIP. The default is `early=0`: measured, the tap opens the menu 94 ms
+    after the contact's first report, and the pull's own edge gesture then hides
+    it again (`hide reason=1` in the bridge log, `debug retract` here), so a pull
+    would end with the menu closed. The switch exists to reproduce that
+    measurement; the shipping open stays the shell's own.
+  - `pwsh -File tools\ipc.ps1 tap=1` sends the bare tap on the input thread and
+    logs `debug tap begin` / `debug tap end` around it, which is how "did the
+    injected key reach the shell" is answered without a pull.
   - `pwsh -File tools\ipc.ps1 -State` prints the counters: the command sequence,
     the close stamp, the retract request and the plan.
   The command event wakes the raw input thread, so a command runs within
@@ -1284,9 +1309,10 @@ Known risks:
  *   always-installed animation hook, which passes every request through unless
  *   the `anim=0` debug command suppresses the open request (type 0; never by
  *   default, because dropping it leaves the pane undrawn) while
- *   the close request (type 1) always passes through; four debug commands
- *   (`p`, `t`, `e`, `anim`) that apply a Progress value, the XAML translation,
- *   the visual offset or the animation mode, and the
+ *   the close request (type 1) always passes through; five debug commands
+ *   (`p`, `t`, `e`, `anim`, `early`, plus the bare `tap=1`) that apply a Progress
+ *   value, the XAML translation, the visual offset, the animation mode, the
+ *   early-open switch or one bare Windows tap, and the
  *   answer to the bridge's retract request (its planned duration, or the
  *   no-settle sentinel) published on the same channel the moment the requested
  *   settle starts, so the bridge can hold the shell's Hide for exactly that
@@ -1301,7 +1327,11 @@ Known risks:
  *   frame before the open (its settle starts at the panel's live position, the
  *   off-screen rest, never at the record's mapped position), and muting the
  *   band-tail contact that is not a drag of
- *   the opening menu), and re-reads the taskbar
+ *   the opening menu), and opening the menu itself with the same 60 ms tap a
+ *   close uses behind the `early=1` switch — off by default, because the pull's
+ *   own edge gesture hides what the tap opens — writing the mapped position
+ *   through the cloak from the tap on so the presented frame is already at the
+ *   finger, and re-reads the taskbar
  *   edge behind both on
  *   every open and on every work-area broadcast. Every sample takes one
  *   `GestureGeometry` snapshot, so the press hit test, the reveal follow, the
@@ -1705,6 +1735,15 @@ constexpr float kEdgeBandDip = 12.0f;
 // also the travel the edge candidate needs before its open counts as its own,
 // so a tap on the taskbar still gets the keyboard-style settle.
 constexpr float kAdoptTravelDip = 24.0f;
+// How long the tap that opens the menu at the pull start may take before the
+// pull is handed back to the shell's own path. The tap opens on the key-up, so
+// the chain is: 60 ms key hold, then the shell's own open. Measured on this
+// machine with the menu closed and a contact down, the window uncloaked 24-30 ms
+// after the key-up and 208-212 ms in two warm-up runs, so 350 ms covers the slow
+// case with margin and still expires long before the next interaction. A pull
+// whose tap produced nothing keeps its candidate, its late-release record and
+// its follow; it only stops tapping.
+constexpr uint64_t kEarlyOpenDeadlineMs = 350;
 // A contact that started inside the reveal band and has already moved this far
 // away from the taskbar is the tail of a pull that is opening the menu, not a
 // drag of the open menu. It must not take Progress over from the open's settle,
@@ -2051,6 +2090,18 @@ class ModuleEntryLease {
 // original behaviour.
 std::atomic<bool> g_suppressOpenAnim{false};
 std::atomic<int32_t> g_animLogCount{0};
+
+// The early open is off by default, and the reason is measured, not cautious:
+// the tap does open the menu — 94 ms after the contact's first report, 78 ms
+// after the key press — but the touch that caused the pull also started the
+// shell's own edge gesture, and that gesture ends by hiding what is already
+// open. The bridge log shows it per pull (`show c=16` for the tap's open, then
+// `hide reason=1` and `state=0 ... Hide` at the end of the gesture), the Start
+// side answers with a close settle (`debug retract from=0.62`), and the frames
+// show the panel from 94 ms until the hide lands and then gone. A pull would
+// therefore lose the menu it just opened. The line `early=1` turns it on anyway,
+// so the owner can compare it; it resets with the rest of the activation state.
+std::atomic<bool> g_earlyOpenEnabled{false};
 
 // ---------------------------------------------------------------------------
 // The settle style setting
@@ -3932,6 +3983,37 @@ void ApplyDebugLine(const char* line) {
         return;
     }
 
+    // tap=1 sends the bare Windows tap on this thread, the same call a close and
+    // the early open use. It is the diagnostic for "did the injected key reach
+    // the shell": the key says nothing on its own, so the two lines bracket it and
+    // the menu's state has to be read beside them.
+    if (std::strncmp(line, "tap=1", 5) == 0) {
+        FileLog(L"debug tap begin");
+        TapWindowsKey();
+        FileLog(L"debug tap end");
+        return;
+    }
+
+    // early=1 turns on the tap that opens the menu at the pull start, early=0
+    // (the default and what the release ships) leaves the open to the shell. The
+    // switch exists because that tap is measured unsafe on this shell: the pull's
+    // own edge gesture hides the menu the tap opened, so a pull ends with the
+    // menu closed. `tap=1` beside it sends the bare tap, for the same measurement
+    // without a pull.
+    if (std::strncmp(line, "early=", 6) == 0) {
+        const char* value = line + 6;
+        while (*value == ' ' || *value == '\t') {
+            ++value;
+        }
+        if (*value != '0' && *value != '1') {
+            return;
+        }
+        const int enabled = *value - '0';
+        g_earlyOpenEnabled.store(enabled == 1, std::memory_order_relaxed);
+        FileLog(L"debug early=%d", enabled);
+        return;
+    }
+
     if (line[1] != '=') {
         return;
     }
@@ -4986,6 +5068,35 @@ RevealLateRelease g_lateRelease;  // input thread only
 // interaction: a live takeover or a new admitted pull clears the record first.
 constexpr uint64_t kLateRevealWindowMs = 300;
 
+// The menu the mod opens itself. The shell's own edge gesture uncloaks the Start
+// window 60-250 ms after the pull starts (measured), so by the time the panel
+// appears the finger that caused the open has travelled 400-600 DIP and
+// `Progress` maps to 0.76-1.00: the owner's "pause, then snap open". Nothing is
+// wrong with the mapping there — the menu was simply not on screen during the
+// part of the pull that matters.
+//
+// A candidate that has travelled `kAdoptTravelDip` while the menu is closed
+// therefore taps `VK_LWIN` itself, with the same helper and the same 60 ms hold
+// the dismiss close uses, so the shell's own key handler performs the toggle.
+// The tap opens on the key-up: the pull keeps its candidate and the mapped
+// position is written through the cloak from the tap on, so the first frame the
+// shell presents is already at the finger instead of the value the previous
+// close left behind.
+//
+// `armed` means the tap is out and its open has not been seen; `done` means this
+// pull has spent its tap and will not send another — either the menu opened
+// (the tap's own open or the shell's) or the deadline below ran out. Both are
+// cleared by `StartRevealFollow`, which is the one entry point of a pull.
+struct EarlyOpen {
+    bool armed = false;
+    bool done = false;
+    uint64_t tapTick = 0;       // GetTickCount64 at the key press
+    uint64_t downTick = 0;      // the contact's first report
+    uint64_t deadlineTick = 0;  // kEarlyOpenDeadlineMs after the press
+};
+
+EarlyOpen g_earlyOpen;  // input thread only
+
 // True from the first report of a contact until it lifts. The edge test runs
 // once per contact, never on a finger that slides into the band later.
 bool g_contactDown = false;      // input thread only
@@ -5089,6 +5200,10 @@ void TakeCloseOwnership(uint64_t tickMs, bool contactStillDown) {
     // cleared; the measurements the release line prints stay readable.
     g_reveal.edgeCandidate = false;
     g_reveal.active = false;
+    // A close owns the panel now, so the tap that was going to open it has
+    // nothing left to open: the open it would have caused belongs to a menu the
+    // shell is already hiding.
+    g_earlyOpen.armed = false;
     EndContactTiming();
     // Nothing owns the panel edge any more, so a settled measurement may move it
     // even though the finger is still on the glass.
@@ -5335,6 +5450,7 @@ void ResetActivationState() {
     g_contactTick = 0;
     g_contactOrigin = HidContactOrigin{};
     g_lateRelease = RevealLateRelease{};
+    g_earlyOpen = EarlyOpen{};
 
     g_hidSession = HidGestureSession{};
     g_reveal = HidRevealSession{};
@@ -5369,6 +5485,7 @@ void ResetActivationState() {
 
     g_suppressOpenAnim.store(false, std::memory_order_relaxed);
     g_animLogCount.store(0, std::memory_order_relaxed);
+    g_earlyOpenEnabled.store(false, std::memory_order_relaxed);
 
     EndContactTiming();
     FileLog(L"activation state reset");
@@ -5738,6 +5855,8 @@ void StartRevealFollow(float downX, float downY, uint64_t downTick,
     // pull-generation check in the consumer is the same rule, kept as a guard for
     // any path that changes one without the other.
     g_lateRelease = RevealLateRelease{};
+    // The early open belongs to one pull too, and one pull taps at most once.
+    g_earlyOpen = EarlyOpen{};
     // A close that armed its tap is cancelled the moment this pull begins, not
     // at the tap's deadline: until the cancel is published the record still says
     // "a gesture close is in flight", and a Hide in between would be read as
@@ -5949,6 +6068,96 @@ void DriveRevealFollow(const GestureGeometry& geometry, float x, float y,
     SampleEndVelocity(reveal.lastInserted, sampleQpc);
 }
 
+// Sends the one tap a pull may spend on opening the menu itself. Runs on the
+// report path, before the open check: the candidate has already been admitted
+// (the band, the axis and the renderer are what admitted it), and the only test
+// this adds is the travel — the same `kAdoptTravelDip` the takeover requires, so
+// a tap on the taskbar, a resting finger or a press that began on the open panel
+// opens nothing.
+//
+// The tap is a toggle, so a menu that is already open must not see it: the fresh
+// cloaked query is taken immediately before the key, never the 20 ms cache the
+// report path runs on. That includes the shell's own open already being in
+// flight, which is why the query is fresh rather than remembered from the
+// admission: the tap's own open arrives on the key-up, 60 ms later, so an open
+// visible now cannot be this tap's, and tapping would close it.
+void TapEarlyOpen(const GestureGeometry& geometry, float x, float y,
+                  uint64_t tickMs) {
+    HidRevealSession& reveal = g_reveal;
+    if (!reveal.edgeCandidate || reveal.active || g_earlyOpen.armed ||
+        g_earlyOpen.done ||
+        !g_earlyOpenEnabled.load(std::memory_order_relaxed)) {
+        return;
+    }
+
+    const float travel = RevealTravelDip(geometry.axis(), reveal.edgeStartX,
+                                         reveal.edgeStartY, x, y);
+    if (!(travel >= kAdoptTravelDip)) {
+        return;
+    }
+
+    if (StartWindowIsOpen()) {
+        // The shell's own gesture won the open while this pull was travelling.
+        // The candidate is promoted by the open's own poll, so the finger still
+        // follows; it just did not need the tap. One line, because the tap was
+        // about to be sent.
+        g_earlyOpen.done = true;
+        FileLog(L"reveal open early skipped reason=open travel=%.0f pull=%u",
+                travel, g_pullSerial);
+        return;
+    }
+
+    g_earlyOpen.armed = true;
+    g_earlyOpen.downTick = reveal.startTick;
+    g_earlyOpen.tapTick = tickMs;
+    g_earlyOpen.deadlineTick = tickMs + kEarlyOpenDeadlineMs;
+    g_earlyOpen.done = false;
+    FileLog(L"reveal open early tap travel=%.0f dt=%llu pull=%u", travel,
+            static_cast<unsigned long long>(tickMs - reveal.startTick),
+            g_pullSerial);
+    // The one dismissal every close uses, unchanged: the shell's own key handler
+    // performs the toggle, so the Start state stays in step.
+    TapWindowsKey();
+    // The 60 ms hold runs on this thread, so the reports of that window are
+    // processed afterwards, in one burst. They arrived — the contact never went
+    // away — but the coarse clock is 60 ms old when the first of them runs, and
+    // the 18 ms idle would read it as a new contact: this pull would admit a
+    // second candidate, spend a second tap and never follow the finger it
+    // already has. Re-stamping keeps the same contact and the same pull.
+    const uint64_t afterTap = GetTickCount64();
+    g_contactTick = afterTap;
+    g_contactDown = true;
+    reveal.lastTick = afterTap;
+    reveal.lastAliveQpc = QpcMsNow();
+}
+
+// The seam the tap buys. The window is presented with whatever `Progress` holds
+// at the instant the shell uncloaks it, and that is the previous base — 1 after a
+// keyboard close, 0 after a gesture close — not the finger. Writing the mapped
+// position through the cloak while the tap is out means the first presented
+// frame is already at the finger, and the follow then continues the same series
+// from that value instead of jumping to it.
+//
+// This is the follow's own mapping and the same 0.5 DIP filter; only the coast
+// and the release-speed window wait for the activation, because they belong to a
+// gesture that already owns the panel.
+void DriveEarlyOpenSample(const GestureGeometry& geometry, float x, float y) {
+    HidRevealSession& reveal = g_reveal;
+    const float distance = geometry.distance();
+    if (!(distance > 0.0f)) {
+        return;
+    }
+    float panelTrail = 0.0f;
+    const float progress =
+        RevealProgressDip(geometry, distance, x, y, panelTrail);
+    reveal.panelTrail = panelTrail;
+    if (std::fabs(progress - reveal.lastInserted) * distance >=
+            kProgressEpsilonDip &&
+        InsertProgress(progress)) {
+        reveal.lastInserted = progress;
+    }
+}
+
 // One reveal step. While the menu is still closed the contact is only
 // remembered; the moment it is open under the contact, the follow takes
 // Progress over and every later report drives it.
@@ -5961,6 +6170,13 @@ void UpdateRevealSession(const GestureGeometry& geometry, float x, float y,
     reveal.lastAliveQpc = sampleQpc;
 
     if (!reveal.active) {
+        TapEarlyOpen(geometry, x, y, tickMs);
+        if (g_earlyOpen.armed) {
+            // The tap is out and its open is ~90 ms away: drive the scalar from
+            // the finger now, so the frame the shell presents is not the value
+            // the last close left behind.
+            DriveEarlyOpenSample(geometry, x, y);
+        }
         if (!StartWindowIsOpenThrottled(tickMs)) {
             return;
         }
@@ -6185,6 +6401,16 @@ void ReleaseRevealSession(const GestureGeometry& geometry) {
                 : 0.0f;
         if (travel >= kAdoptTravelDip && distance > 0.0f &&
             g_contactOrigin.valid) {
+            // The tap may still be out with its open ahead. The pre-written
+            // position belongs to a panel that was never on screen, so the
+            // settle the open will run must start from the off-screen rest — the
+            // value `ConsumeLateRevealRelease` reads — or the first frame it
+            // presents is already at the finger and the panel appears most of the
+            // way open. The record's `pos` stays the mapped position, which is a
+            // diagnostic and never a start value.
+            if (g_earlyOpen.armed && !StartWindowIsOpen()) {
+                InsertProgress(0.0f);
+            }
             // The panel is still closed, so the mapped position is what the
             // follow would have written on its first sample; the end speed comes
             // from the same history the takeover would replay, measured at this
@@ -6826,6 +7052,31 @@ void CheckHidIdleRelease(uint64_t tickMs) {
         g_lateRelease = RevealLateRelease{};
     }
 
+    // The tap that was going to open this menu produced no open inside its
+    // window. The pull is handed back to the shell's own path and this pull
+    // never taps again: its candidate is still followed if the shell opens the
+    // menu later, a release that already happened left its record, and a new
+    // pull is the only thing that may tap. The state is read freshly here, not
+    // from the open poll's cache, because the poll runs after this tick.
+    if (g_earlyOpen.armed && tickMs >= g_earlyOpen.deadlineTick) {
+        g_earlyOpen.armed = false;
+        g_earlyOpen.done = true;
+        if (StartWindowIsOpen()) {
+            FileLog(L"reveal open early open dt_tap=%llu dt_down=%llu gen=%u "
+                    L"pull=%u",
+                    static_cast<unsigned long long>(tickMs - g_earlyOpen.tapTick),
+                    static_cast<unsigned long long>(tickMs -
+                                                   g_earlyOpen.downTick),
+                    g_openGeneration.load(std::memory_order_relaxed),
+                    g_pullSerial);
+        } else {
+            FileLog(L"reveal open early failed reason=no-open dt_tap=%llu "
+                    L"pull=%u",
+                    static_cast<unsigned long long>(tickMs - g_earlyOpen.tapTick),
+                    g_pullSerial);
+        }
+    }
+
     // First, before any release is decided. The coast has to be running when the
     // release is planned, and the release is the very next thing this tick does.
     // On a clean 5 ms tick the coast starts 8-13 ms after the last report and the
@@ -7298,6 +7549,24 @@ void PollRootVisibility(uint64_t tickMs) {
         // the previous one is stale from this point on, and a request that was
         // still live is cancelled by the epoch check in its turn.
         AdvanceOpenGeneration();
+
+        // The tap this mod sent to open the menu itself has landed (or the
+        // shell's own open beat it to the same transition). One line names both
+        // waits — from the key press and from the contact's first report — and
+        // this pull never taps again. The open paths below are unchanged: the
+        // promotion takes a still-down candidate, the record takes a release that
+        // already happened, and a follow that already owns `Progress` is not
+        // touched by either.
+        if (g_earlyOpen.armed) {
+            g_earlyOpen.armed = false;
+            g_earlyOpen.done = true;
+            FileLog(L"reveal open early open dt_tap=%llu dt_down=%llu gen=%u "
+                    L"pull=%u",
+                    static_cast<unsigned long long>(tickMs - g_earlyOpen.tapTick),
+                    static_cast<unsigned long long>(tickMs - g_earlyOpen.downTick),
+                    g_openGeneration.load(std::memory_order_relaxed),
+                    g_pullSerial);
+        }
 
         // The shell opens the menu from a strip wider than any fixed band this
         // mod can admit, so a pull that began inside the taskbar's thickness can
@@ -11444,7 +11713,7 @@ void ResetReinitState() {
 
 BOOL Wh_ModInit() {
     FileLog(L"mod init");
-    Wh_Log(L"Legacy Start Edge Swipe 0.33.0 initializing");
+    Wh_Log(L"Legacy Start Edge Swipe 0.35.0 initializing");
 
     // Both acquisitions are prerequisites, and both run before any thread: the
     // pin keeps a late worker's code mapped, the guard keeps a second instance

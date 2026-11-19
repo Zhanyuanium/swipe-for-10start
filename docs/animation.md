@@ -130,6 +130,16 @@ millisecond, and the clamp turns that into `vel=0.00`. That is the rule, not a
 missed window. The line is behind `g_debugVelocity`, false in the shipping
 build.
 
+The early-open switch changes what the first presented frame shows, not the
+curve. While that switch is on (`early=1`) and the tap it sent is out, the mapped
+position is written through the cloak from every report, so the value the
+compositor presents when the shell uncloaks is already at the finger and
+`TakeProgressNow()` at the takeover answers that position instead of the base the
+previous close left. A pull that lifts before that open arrives writes the
+off-screen rest back before it releases the record, so the settle still starts at
+0 exactly as it does with the switch off — the measured 94 ms open and the reason
+the switch is not the default are in [gesture.md](gesture.md).
+
 ## The keyboard path
 
 The keyboard path runs the same settle: a closed→open transition that no

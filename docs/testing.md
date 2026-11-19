@@ -39,6 +39,23 @@
 - `tools/measure_swipe.ps1` — samples the Start window rect while a swipe runs
   and writes `artifacts/start-window.csv`; it asks for 8 ms and this host's
   15.6 ms timer quantum delivers ~16 ms, which the file itself shows.
+- `tools/early_open_track.ps1` — one pull with the panel's top edge per frame.
+  The panel's interior is the same grey as the wallpaper here, so the detector
+  reads its 2 px top border: the topmost row whose sampled columns differ from a
+  closed-menu baseline almost everywhere. Injection and capture run on separate
+  threads (the capture is paced by the compositor at ~17 ms per BitBlt, and a
+  capture inside the injection loop turns one pull into a series of taps, because
+  the mod ends a contact after 18 ms without a report). The injection runs at the
+  digitizer's 5 ms cadence; a faster stream leaves the mod processing a backlog
+  and the panel then advances at the report-processing rate instead of the
+  finger's. Each frame carries the two
+  stamps around its BitBlt, which bound the moment it was presented, and the
+  injector's y. `-Validate` prints the two states the caller knows: a settled menu
+  reads 520 px on this layout, a closed one reads nothing. The first contact a
+  fresh process injects does not reach the shell's Start toggle the way later ones
+  do — measured: the first pull's tap opened the menu 210-328 ms after the key
+  press, every later one at 78-94 ms — so the tool spends one marked warm-up pull
+  first.
 - `tools/read_shared_gesture.ps1` — reads the bridge's
   `Local\WindhawkStartGestureShared` mapping, optionally while injecting a swipe.
 - `tools/probe_cursor_follow.ps1` — polls `GetCursorPos`/`GetCursorInfo` while an
