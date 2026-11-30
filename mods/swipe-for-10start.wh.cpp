@@ -10493,10 +10493,11 @@ const uint8_t* FunctionEndBound(const uint8_t* start, uintptr_t moduleBase,
     if (addr < moduleBase || addr >= moduleEnd) {
         return start;
     }
+    uintptr_t bound = addr + maxBytes;
+#if defined(_M_X64) || defined(__x86_64__)
     DWORD64 imageBase = 0;
     const RUNTIME_FUNCTION* rf =
         RtlLookupFunctionEntry(static_cast<DWORD64>(addr), &imageBase, nullptr);
-    uintptr_t bound = addr + maxBytes;
     if (rf && imageBase == moduleBase && rf->EndAddress > rf->BeginAddress &&
         rf->EndAddress - rf->BeginAddress >= minRuntimeFunctionBytes) {
         const uintptr_t pdataEnd = moduleBase + rf->EndAddress;
@@ -10504,6 +10505,9 @@ const uint8_t* FunctionEndBound(const uint8_t* start, uintptr_t moduleBase,
             bound = pdataEnd;
         }
     }
+#else
+    (void)minRuntimeFunctionBytes;
+#endif
     if (bound > moduleEnd) {
         bound = moduleEnd;
     }
