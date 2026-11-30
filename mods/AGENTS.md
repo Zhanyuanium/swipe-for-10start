@@ -3,7 +3,7 @@
 
 ## Members
 
-swipe-for-10start.wh.cpp (0.9.1): the shipping mod. One image, installed once, loaded into `StartMenuExperienceHost.exe` (namespace `start`) and `explorer.exe` (namespace `bridge`); `Wh_ModInit` declines non-x86-64 hosts before choosing a role. Settings: `AnimationStyle` (`Windows 11` / `Windows 10` damping), `GestureStartSpeedPercent` (0-300), `CommitDistancePercent` (1-50, default 10, one value on every axis), `DiagnosticTrace` (default false), all read into atomics at init and on change.
+swipe-for-10start.wh.cpp (0.9.2): the shipping mod. One image, installed once, loaded into `StartMenuExperienceHost.exe` (namespace `start`) and `explorer.exe` (namespace `bridge`); `@architecture amd64` excludes ARM64 and `Wh_ModInit` guards against non-x86-64 builds before choosing a role. Settings: `AnimationStyle` (`Windows 11` / `Windows 10` damping), `GestureStartSpeedPercent` (0-300), `CommitDistancePercent` (1-50, default 10, one value on every axis), `DiagnosticTrace` (default false), all read into atomics at init and on change.
 swipe_ipc_shared.h: the channel. One section of 240 bytes and five events, every record a seqlock with its own counter, every offset a `static_assert`, magic `0x53333053`.
 start-menu-touch-gesture-probe.wh.cpp: the early gesture-source experiment; refuses new hooks from `BeforeUninit` and keeps its handles when the scan thread does not join.
 msgprobe.wh.cpp: pointer messages and `GetPointerInfo` ownership; writes `msgprobe.log` under `Wh_GetModStoragePath` and joins its poller.
@@ -73,12 +73,14 @@ inputprobe.wh.cpp: the Raw Input dump into `inputprobe.log`; never enable it bes
   line goes through a `FILE_APPEND_DATA` handle (both bits writes at offset 0).
   One `WriteFile` per line; formatting truncates (`_TRUNCATE`).
 - **Unload proofs.** `BeforeUninit` withdraws availability and signals the stop.
-  Worker joins are unbounded because `HookSymbols` cannot be cancelled.
-  `Uninit` tears down windows on their owner threads; the private windows ignore
-  `WM_CLOSE`, `WM_DESTROY` and `WM_QUIT`. UI messages, drain and callback waits
-  are bounded. Start checks XAML revocation HRESULTs and retries failures.
-  Log failed proofs and skip only the releases that depend on them; never
-  retain the image.
+  Workers join before owner-thread teardown; `HookSymbols` cannot be cancelled.
+  Both admission readers are try-only, and teardown runs even if the exclusive
+  try fails. Sends, acks, callback waits, drain and destroy have no timeout.
+  Both hook counters drop before signalling. Start retries the Composition
+  `Completed` revoke before waiting on leases and failed XAML revokes before
+  destroying its window. Private windows ignore `WM_CLOSE`; the rendezvous and
+  executor accept `WM_NCDESTROY` only during their own `DestroyWindow`. See
+  [lifecycle.md](../docs/lifecycle.md).
 - **Channel validation.** The executor accepts show 1/11/16 with flags under
   `0x8|0x4`, dismiss 1/6 with no flags, cancel 0/0; anything else is refused,
   never clamped. The producer checks the same vocabulary and passes an

@@ -57,8 +57,9 @@
 
 ## Configuration and channel
 
-- **ARM64 is unsupported.** The collection compiles the source for ARM64, but
-  `Wh_ModInit` declines it because the launcher extractors match x86 disassembly.
+- **ARM64 is unsupported.** `@architecture amd64` makes Windhawk skip it; the
+  runtime `Wh_ModInit` check is a backstop because launcher extraction needs x86
+  disassembly. Both [collection compile targets](store.md) must still be clean.
 - **The classic Start mode is a load-time gate.** Both halves load only while
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_ShowClassicMode`
   is 1 (the value ExplorerPatcher's own settings write); the
@@ -167,6 +168,9 @@ still land.
 - **Passed on the real ELAN2513 through the shipping build:** one finger end to
   end (edge pull, follow, panel drag close, click-away), two fingers in both lift
   orders, and the auto-hide reveal after a fresh logon.
+- **HID samples need valid X/Y ranges.** A missing or invalid range drops the
+  sample. The [ELAN2513 ranges](input.md#decode) from the 2026-11-30 read-only
+  `HidP_GetValueCaps` probe keep the same pixel mapping.
 - **Still owed:** a pen by hand; a captured `close dismiss kind=...` from a real
   finger (the only evidence separating the HID producer from the click-away); and
   a consumed finger that stays silent through a landing and then resumes, which

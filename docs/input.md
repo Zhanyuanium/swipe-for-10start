@@ -57,8 +57,18 @@ collections `0x0D/0x22` (Finger) or `0x0D/0x05` carry `0x01/0x30` (X) and
   tracked slot's tip up (or its in-range bit clearing) ends the contact while
   coordinates keep arriving; a count-only lift report is not a lift.
 - A tracked report with no coordinates refreshes the liveness clock only when it
-  asserts contact. Raw values map to pixels through the collection's logical
-  range then to DIP through the window DPI.
+  asserts contact.
+- The report and collection select the X/Y logical ranges. The logical minimum's
+  sign determines how to decode the maximum and report value, so a 16-bit
+  unsigned maximum of `0xFFFF` stays 65535. Valid ranges map to pixels, then
+  window DPI maps pixels to DIP. A missing or invalid axis range drops the
+  sample (`hid sample dropped reason=invalid-axis-range`, once per device per
+  input session).
+
+On 2026-11-30, read-only `HidP_GetValueCaps` reported 16-bit axes on both
+ELAN2513 collections: Col01 touch (five contact links), X `0..3600` and
+Y `0..2256`; Col05 pen, X `0..19200` and Y `0..12032`. The pixel mapping is
+unchanged for these ranges.
 
 ## Contact identity
 

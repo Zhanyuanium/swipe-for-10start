@@ -7,7 +7,8 @@ pair that shipped before the merge.
 
 | Tag | Start | Bridge | Channel | What it is |
 |---|---:|---:|---:|---|
-| `v0.9.1` | 0.9.1 | — | 240 B | collection review answered: best-effort unload, ARM64 build fix, live launcher and state verification, tighter offset and value checks, and recycled-PID recovery |
+| `v0.9.2` | 0.9.2 | — | 240 B | unload waits for owner-thread cleanup, with hook and XAML lifetime fixes, a latched executor death, `amd64` metadata, corrected HID axis ranges and hardened window handling |
+| `v0.9.1` | 0.9.1 | — | 240 B | collection review answered: best-effort unload (bounded waits withdrawn in v0.9.2), ARM64 build fix, live launcher and state verification, tighter offset and value checks, and recycled-PID recovery |
 | `v0.9.0` | 0.9.0 | — | 240 B | maintainer review answered: single-build version/RVA pin removed in favor of 15 `twinui.pcshell.dll` symbols, two-phase hook install, `Wh_Disasm` runtime layout extraction and vtable verification; edge-case open/close fixes, pin-on-failed-unload, direct `-ldwmapi -lwinmm` linkage, MIT `LICENSE` and clean store packaging |
 | `v0.8.6` | 0.8.6 | — | 240 B | the fifth review answered and an independent audit: the bridge runs only in the shell's Explorer and survives its restart, the heartbeat no longer stalls on pen hover, a click during a close only reverses on Start or the desktop, and a dozen lifetime and ordering defects behind both halves |
 | `v0.8.5` | 0.8.5 | — | 240 B | the fourth review answered: the classic-Start gate reads the value ExplorerPatcher writes, a frozen host's claim expires, the open-time survey is gone, the guides state the real cost of an unsupported build |
@@ -30,6 +31,28 @@ pair that shipped before the merge.
 
 `—` means the release predates the shared-memory channel.
 
+## v0.9.2 — unload quiescence and HID axis ranges
+
+Windhawk `@version` 0.9.2. No channel change (`SingleMod6_`, 240 bytes).
+
+- **Unload waits without a timeout.** Owner-thread teardown, drain, destruction
+  and callback waits can outlast a busy thread, so Windhawk cannot unmap live
+  window procedures, timers, dispatcher turns or XAML handlers on a timeout.
+- **Hook-frame wake.** Both hooks now decrement their frame counter before
+  signalling the last exit, closing the missed-wake race.
+- **XAML revocation.** Failed removals retain their owner and token for retry
+  before window destruction. Composition `Completed` is revoked before waiting
+  for module-entry leases.
+- **Executor PID reuse.** Keep a signalled process handle until the PID or peer
+  epoch changes, so a stale capability cannot pass as alive after PID reuse.
+- **`amd64` metadata.** Windhawk skips ARM64 devices; the non-x86-64 init
+  check remains as a backstop.
+- **HID axis ranges.** Honor the logical minimum's sign when decoding the
+  range, including unsigned 16-bit maxima such as `0xFFFF`. Drop samples with
+  invalid ranges instead of treating raw values as pixels.
+- **Private windows.** Ignore `WM_CLOSE`; the Start rendezvous and executor
+  accept `WM_NCDESTROY` only during their own `DestroyWindow` call.
+
 ## v0.9.1 — collection review follow-up
 
 Windhawk `@version` 0.9.1. No channel change (`SingleMod6_`, 240 bytes).
@@ -37,6 +60,7 @@ Windhawk `@version` 0.9.1. No channel change (`SingleMod6_`, 240 bytes).
 - **Best-effort unload.** Withdraws v0.9.0's pin-on-failed-unload: failed proofs
   are logged, and only the affected release is skipped. UI waits are bounded,
   private windows ignore generic close messages, and failed XAML revokes are retried.
+  The bounded unload waits are withdrawn in v0.9.2.
 - **ARM64 build fix.** The collection can compile the source for ARM64; the mod
   declines to run there because launcher extraction depends on x86 disassembly.
 - **Live vtable checks.** Verify the derived launcher and state pointers against

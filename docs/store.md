@@ -18,6 +18,11 @@ file (`dist/` is ignored, never hand-edited). Both profiles replace any existing
 
 Everything else — code, version, `@include`, `@architecture` — comes from the
 repo source, so the submitted file and `mods/` cannot drift apart.
+`@architecture amd64` makes Windhawk skip ARM64 devices: the
+[metadata rules](https://github.com/ramensoftware/windhawk/wiki/Creating-a-new-mod#architecture)
+treat `x86-64` as native ARM64 for these two hosts on those devices, but launcher
+layout extraction needs x86 disassembly. `Wh_ModInit` also rejects non-x86-64
+builds as a backstop.
 
 Two source constraints come from the collection's scripts, not Windhawk:
 `extract_mod_symbols.py` reads a hook name only where the entry carries it as a
@@ -40,7 +45,7 @@ Checks before opening the PR:
    `windhawk-cli source meta --strict`.
 2. `pwsh -File tools/make_store_mods.ps1 -Profile local`, then compile that file
    with `-Wall -Wextra -fsyntax-only` and no `-I`; it must be silent.
-   The collection compiles ARM64 even for `@architecture x86-64`; keep both
+    The collection can still compile ARM64 in checks; keep both
    `-target x86_64-w64-mingw32` and `-target aarch64-w64-mingw32` warning-free.
 3. `get_mod_symbols(...)` from `.github/extract_mod_symbols.py` must print one
    name under `startui.dll` and fifteen under `twinui.pcshell.dll`.

@@ -1,15 +1,15 @@
 # Architecture — one controller, one executor
 
-> Mod 0.9.1: one source, two process halves. Channel 240 B, no product version
+> Mod 0.9.2: one source, two process halves. Channel 240 B, no product version
 > word (`SingleMod6` namespace). Measured on the machine in `../AGENTS.md`.
 
 ## What ships
 
-One Windhawk mod, installed once and loaded into both hosts. `Wh_ModInit`
-declines non-x86-64 builds and picks one role table from the host executable
-name; the other half's hooks, threads and handles never exist there. The bridge
-elects itself: only the Explorer that owns `Shell_TrayWnd` opens the channel and
-starts the worker.
+One Windhawk mod, installed once and loaded into both hosts. `@architecture amd64`
+excludes ARM64, and `Wh_ModInit` rejects non-x86-64 builds before picking one
+role table from the host executable name. The other half's hooks, threads and
+handles never exist there. The bridge elects itself: only the Explorer that owns
+`Shell_TrayWnd` opens the channel and starts the worker.
 
 - **`start`** (`StartMenuExperienceHost.exe`) — the controller: Raw Input, the
   panel's `Progress`, the settle planner, the close record, the gates, the peer
@@ -81,9 +81,9 @@ thread fail-fasts `explorer.exe` (`0xC0000409` at `twinui+0x1BB010`).
   click-away Hide proves the thread. `Dismiss`/`ShowStartView` never adopt.
 - The worker waits on the channel and posts `WM_APP+0x5A`; the WndProc calls the
   launcher with an empty stack. Never call from a hook frame.
-- Shutdown joins the worker before owner-thread window teardown. The worker
-  join can wait for `HookSymbols`; window teardown and drain waits are bounded.
-  See [lifecycle.md](lifecycle.md). `ERROR_CLASS_ALREADY_EXISTS` is a failure.
+- Shutdown joins the worker before owner-thread window teardown. The join can
+  wait for `HookSymbols`; teardown and drain have no timeout. See
+  [lifecycle.md](lifecycle.md). `ERROR_CLASS_ALREADY_EXISTS` is a failure.
 
 ## One decision, one executor
 

@@ -16,7 +16,7 @@ LICENSE - MIT, matching the store's `@license`
 
 Laws: measure before designing · one data source per claim · docs and code move together
 
-## What ships (0.9.1, one mod)
+## What ships (0.9.2, one mod)
 
 One mod, two processes. `mods/swipe-for-10start.wh.cpp` is installed once and
 loaded into `StartMenuExperienceHost.exe` (namespace `start`) and into
@@ -151,15 +151,16 @@ sessions with captured numbers.
   `WM_DISPLAYCHANGE`; `ProbeTaskbar` reads the cache.
 - The shell owns every visual transition. The mods read and request, never write
   the launcher's state.
-- Keep both x86-64 and ARM64 builds clean. `Wh_ModInit` declines non-x86-64
-  hosts because the layout checks depend on x86 disassembly.
+- Keep both x86-64 and ARM64 builds clean. `@architecture amd64` excludes ARM64;
+  `Wh_ModInit` also rejects non-x86-64 builds because layout checks need x86
+  disassembly.
 - The trace is a setting. Every decision line calls `Wh_Log`; the file is
   written only while `DiagnosticTrace` is on, one file per role, capped at
   20,000 lines. The smoke requires it and prints the command that enables it.
-- Normal unload joins owned threads and tears down each window on its owner
-  thread. UI, drain and callback waits are bounded; worker joins are unbounded
-  because `HookSymbols` cannot be cancelled. Log failed proofs and skip only
-  the affected releases; Windhawk frees the image after `Wh_ModUninit`.
+- Normal unload joins owned threads and waits without a timeout for owner-thread
+  teardown, drain, callback exit and window destruction. Admission is try-only;
+  teardown runs even without the exclusive gate. `HookSymbols` cannot be
+  cancelled. Windhawk frees the image after `Wh_ModUninit`.
 - Docs and code move together. Update this header, the L2 map and the L3 header
   of the file you changed.
 

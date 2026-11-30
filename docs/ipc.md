@@ -100,9 +100,12 @@ reader instead of spinning it.
   worker runs, the hidden window exists on the recorded launcher thread, the
   loaded `twinui.pcshell.dll` is the verified layout, and the show/dismiss
   primitives and visibility probe are resolved, and its `execPid` is published.
-  The Start side holds a process handle to that pid: a signalled handle makes the
-  word unusable even before a replacement bridge clears it. Any loss clears it and signals
-  `Capability`. The Start side withdraws the peer on a 1 → 0 transition
+  `ExecProcessProbe` keeps a signalled handle and reports `Dead` until the PID
+  or peer epoch changes, preventing PID reuse from reviving stale capability.
+  Only `OpenProcess` failures retry after 1 s: `ERROR_INVALID_PARAMETER` counts
+  as `Dead` during the backoff, other errors as `Unknown`. The bridge clears
+  capability on loss and signals `Capability`. The Start side withdraws the
+  peer on a 1 → 0 transition
   (`reason=capability-lost`), clears the shared direction/touch, ends the gesture
   or close it was driving and restores `Progress` at the rest the cloak shows. The
   word is a flag, not a seqlock record; without the event the Start side reads it
