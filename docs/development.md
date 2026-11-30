@@ -26,12 +26,16 @@ attaches to the running host's existing root. `-Compiler` names `windhawk-cli`
 explicitly and `-All` installs the probes (`inputprobe` takes the Raw Input
 stream from the Start half).
 
-The repository-side compile check, without installing:
+The repository-side compile checks for both collection targets, without
+installing:
 
 ```powershell
-& 'C:\Program Files\Windhawk\Compiler\bin\clang++.exe' `
-  '@C:\Program Files\Windhawk\Compiler\compile_flags.txt' `
-  -I mods -Wall -Wextra -fsyntax-only mods\swipe-for-10start.wh.cpp
+$compiler = 'C:\Program Files\Windhawk\Compiler'
+foreach ($target in 'x86_64-w64-mingw32', 'aarch64-w64-mingw32') {
+    & "$compiler\bin\clang++.exe" "@$compiler\compile_flags.txt" `
+      -target $target -I mods -Wall -Wextra -fsyntax-only mods\swipe-for-10start.wh.cpp
+    if ($LASTEXITCODE -ne 0) { throw "Compile check failed for $target" }
+}
 ```
 
 ## Store build

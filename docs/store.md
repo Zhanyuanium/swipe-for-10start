@@ -40,6 +40,8 @@ Checks before opening the PR:
    `windhawk-cli source meta --strict`.
 2. `pwsh -File tools/make_store_mods.ps1 -Profile local`, then compile that file
    with `-Wall -Wextra -fsyntax-only` and no `-I`; it must be silent.
+   The collection compiles ARM64 even for `@architecture x86-64`; keep both
+   `-target x86_64-w64-mingw32` and `-target aarch64-w64-mingw32` warning-free.
 3. `get_mod_symbols(...)` from `.github/extract_mod_symbols.py` must print one
    name under `startui.dll` and fifteen under `twinui.pcshell.dll`.
 4. The collection's validator must report zero errors and zero review items.

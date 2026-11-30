@@ -19,17 +19,18 @@
   worker stays inside it and every press runs the shell's path until Explorer
   restarts. Windhawk caches the PDB under `Symbols\<pdb name>\<GUID+age>` and a
   failed load for four hours (one minute for a mod loaded later), so a boot
-  without the symbol server stays passive after the network returns. The same
-  call delays the unload's join.
+  without the symbol server stays passive after the network returns. Unload
+  joins the worker without a timeout so it cannot outlive the module.
 - **Each DLL build pays the first PDB fetch.** There is no version pin before
   symbol resolution: the first load of each `twinui.pcshell.dll` build fetches its
   PDB if it is not already in Windhawk's cache, even if layout verification later
   refuses the hooks.
 - **The private launcher layout is verified at runtime.** After all 15
   `twinui.pcshell.dll` symbols resolve, `Wh_Disasm` extracts four private member
-  offsets and cross-checks `state` and `hotkey` before hooks are applied. If a
-  Windows update changes the disassembly patterns or symbol signatures enough
-  to break the checks, every press stays native (`native=1` for a layout refusal).
+  offsets and cross-checks `state` and `hotkey` before hooks are applied. Live
+  launcher and state pointers are rechecked against resolved vtable entries
+  when they change; safe reads check `flag <= 1` and `internal <= 31` every time.
+  A failed check leaves presses native.
 - **Earlier visibility hooks can prevent installation.** If another mod hooks
   `XamlLauncher::IsVisible` or `XamlLauncherState::IsStartVisible` first,
   `Wh_Disasm` sees a foreign jump at entry and the layout probe leaves every
@@ -56,6 +57,8 @@
 
 ## Configuration and channel
 
+- **ARM64 is unsupported.** The collection compiles the source for ARM64, but
+  `Wh_ModInit` declines it because the launcher extractors match x86 disassembly.
 - **The classic Start mode is a load-time gate.** Both halves load only while
   `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Start_ShowClassicMode`
   is 1 (the value ExplorerPatcher's own settings write); the

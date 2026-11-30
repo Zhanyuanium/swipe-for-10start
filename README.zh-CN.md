@@ -12,6 +12,7 @@ ExplorerPatcher 在 Windows 11 上恢复了经典的 Windows 10 开始菜单；�
 
 - **Windows 11**，且 **ExplorerPatcher** 已设置为 Windows 10（经典）开始菜单（`Start_ShowClassicMode=1`）。已在 Windows 11 build 26300.10075（`twinui.pcshell.dll` 10.0.26100.10068）和
   ExplorerPatcher 26100.9711 上验证。Explorer 半边通过公开符号名解析 `twinui.pcshell.dll`，并在运行时用 `Wh_Disasm` 提取私有启动器的成员偏移。只要这些内部结构保持兼容，模组就能在 Windows 更新后继续工作。如果更新导致符号无法解析或运行时布局校验失败，模组会退回原生行为：菜单不再跟随手指，由 Windows 照常处理开合。切换到 Windows 10 开始菜单后，请重启 Explorer 和 StartMenuExperienceHost，或注销后重新登录，模组才会加载。
+- **x86-64**。不支持 ARM64；模组在该架构上加载时不会启用。
 - **Windhawk**。
 - 触摸屏或手写笔。（本模组刻意不响应鼠标拖动。）
 

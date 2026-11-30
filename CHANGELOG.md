@@ -7,6 +7,7 @@ pair that shipped before the merge.
 
 | Tag | Start | Bridge | Channel | What it is |
 |---|---:|---:|---:|---|
+| `v0.9.1` | 0.9.1 | — | 240 B | collection review answered: best-effort unload, ARM64 build fix, live launcher and state verification, tighter offset and value checks, and recycled-PID recovery |
 | `v0.9.0` | 0.9.0 | — | 240 B | maintainer review answered: single-build version/RVA pin removed in favor of 15 `twinui.pcshell.dll` symbols, two-phase hook install, `Wh_Disasm` runtime layout extraction and vtable verification; edge-case open/close fixes, pin-on-failed-unload, direct `-ldwmapi -lwinmm` linkage, MIT `LICENSE` and clean store packaging |
 | `v0.8.6` | 0.8.6 | — | 240 B | the fifth review answered and an independent audit: the bridge runs only in the shell's Explorer and survives its restart, the heartbeat no longer stalls on pen hover, a click during a close only reverses on Start or the desktop, and a dozen lifetime and ordering defects behind both halves |
 | `v0.8.5` | 0.8.5 | — | 240 B | the fourth review answered: the classic-Start gate reads the value ExplorerPatcher writes, a frozen host's claim expires, the open-time survey is gone, the guides state the real cost of an unsupported build |
@@ -28,6 +29,25 @@ pair that shipped before the merge.
 | `v0.1.0` | 0.6.5 | 0.3.0 | — | legacy Start touch gestures: swipe-to-dismiss and edge-swipe-to-open follow the finger |
 
 `—` means the release predates the shared-memory channel.
+
+## v0.9.1 — collection review follow-up
+
+Windhawk `@version` 0.9.1. No channel change (`SingleMod6_`, 240 bytes).
+
+- **Best-effort unload.** Withdraws v0.9.0's pin-on-failed-unload: failed proofs
+  are logged, and only the affected release is skipped. UI waits are bounded,
+  private windows ignore generic close messages, and failed XAML revokes are retried.
+- **ARM64 build fix.** The collection can compile the source for ARM64; the mod
+  declines to run there because launcher extraction depends on x86 disassembly.
+- **Live vtable checks.** Verify the derived launcher and state pointers against
+  resolved entries when they change. A mismatch revokes capability and restores
+  the native path.
+- **Tighter extraction and sanity checks.** Stop scans at control-flow or
+  register boundaries, accept flag clears from known-zero byte registers, check
+  `flag <= 1` and `internal <= 31` on every read, and clear executor primitives
+  on hook rollback.
+- **Recycled-PID recovery.** Retry a dead executor PID after the same one-second
+  backoff used for failed process opens.
 
 ## v0.9.0 — runtime layout verification without a single-build pin
 

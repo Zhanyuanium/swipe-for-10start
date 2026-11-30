@@ -16,7 +16,7 @@ LICENSE - MIT, matching the store's `@license`
 
 Laws: measure before designing · one data source per claim · docs and code move together
 
-## What ships (0.9.0, one mod)
+## What ships (0.9.1, one mod)
 
 One mod, two processes. `mods/swipe-for-10start.wh.cpp` is installed once and
 loaded into `StartMenuExperienceHost.exe` (namespace `start`) and into
@@ -58,10 +58,11 @@ addresses outside the install lock; Windhawk's PDB fetch can block (measured up
 to 571 s). `Wh_Disasm` cross-checks `state` and `hotkey` and pattern-matches
 `flag` and `internal`; only a verified layout gets the 11 hooks. A false
 symbol result is terminal (`attempts=1`), and either install failure leaves
-every trigger native. Live reads sanity-check `flag <= 1` and `internal <= 31`.
-`OwnIsVisible` verifies `IsStartWindowVisible` and `IsStartVisible` in the live
-state vtable on the first ready read, then calls through the verified
-`IsStartWindowVisible` slot.
+every trigger native. Bounded vtable scans verify the derived launcher and
+ready state pointers against resolved entries when either changes.
+`OwnIsVisible` calls through the verified `IsStartWindowVisible` slot.
+Safe reads check `flag <= 1` and `internal <= 31` every time; a failed read or
+verification revokes the layout and executor capability.
 
 A press is recovered, not guaranteed. The bridge reads the controller's
 published direction: `closing` makes the press an open, `open` makes it a close.
@@ -150,14 +151,15 @@ sessions with captured numbers.
   `WM_DISPLAYCHANGE`; `ProbeTaskbar` reads the cache.
 - The shell owns every visual transition. The mods read and request, never write
   the launcher's state.
+- Keep both x86-64 and ARM64 builds clean. `Wh_ModInit` declines non-x86-64
+  hosts because the layout checks depend on x86 disassembly.
 - The trace is a setting. Every decision line calls `Wh_Log`; the file is
   written only while `DiagnosticTrace` is on, one file per role, capped at
   20,000 lines. The smoke requires it and prints the command that enables it.
-- Normal unload joins the owned threads, sends the UI teardown to the module's
-  own hidden window on the XAML UI thread, then requires the UI-turn count, the
-  registration count and one acknowledged empty turn. A frame on the stack
-  defers the teardown until it returns. If a proof cannot be obtained, pin the
-  image with `GET_MODULE_HANDLE_EX_FLAG_PIN`, log the reason and return.
+- Normal unload joins owned threads and tears down each window on its owner
+  thread. UI, drain and callback waits are bounded; worker joins are unbounded
+  because `HookSymbols` cannot be cancelled. Log failed proofs and skip only
+  the affected releases; Windhawk frees the image after `Wh_ModUninit`.
 - Docs and code move together. Update this header, the L2 map and the L3 header
   of the file you changed.
 

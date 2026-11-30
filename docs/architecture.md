@@ -1,14 +1,15 @@
 # Architecture — one controller, one executor
 
-> Mod 0.9.0: one source, two process halves. Channel 240 B, no product version
+> Mod 0.9.1: one source, two process halves. Channel 240 B, no product version
 > word (`SingleMod6` namespace). Measured on the machine in `../AGENTS.md`.
 
 ## What ships
 
-One Windhawk mod, installed once and loaded into both hosts. `Wh_ModInit` picks
-one role table from the host executable name; the other half's hooks, threads and
-handles never exist there. The bridge elects itself: only the Explorer that owns
-`Shell_TrayWnd` opens the channel and starts the worker.
+One Windhawk mod, installed once and loaded into both hosts. `Wh_ModInit`
+declines non-x86-64 builds and picks one role table from the host executable
+name; the other half's hooks, threads and handles never exist there. The bridge
+elects itself: only the Explorer that owns `Shell_TrayWnd` opens the channel and
+starts the worker.
 
 - **`start`** (`StartMenuExperienceHost.exe`) — the controller: Raw Input, the
   panel's `Progress`, the settle planner, the close record, the gates, the peer
@@ -38,19 +39,26 @@ verification passes does the installer take the lock, recheck `g_disabled`,
 and queue the 11 hooks for `Wh_ApplyHookOperations()`.
 
 - **`stateOffset`** (`+0x160`): extracted from both `XamlLauncher::Dismiss` and
-  `XamlLauncher::IsVisible`, required to match.
+  `XamlLauncher::IsVisible`, required to match. The scan stops at calls and
+  unconditional jumps.
 - **`hotkeyOffset`** (`+0x18`): extracted from `XamlLauncher::OnHotkeyInvoke` and
   cross-checked against `outerStateOffset == hotkeyOffset + stateOffset`.
 - **`shellOpenFlagOffset`** (`+0x161`): pattern-matched from the adjacent
-  `cmp/mov byte ptr [reg+disp], 0` pair in `OnHotkeyInvoke`; the live flag must
-  be `<= 1`.
+  compare and clear in `OnHotkeyInvoke`; the clear can use an immediate byte
+  zero or a known-zero byte register.
 - **`internalStateOffset`** (`+0x28`): pattern-matched in
-  `XamlLauncherState::IsStartVisible`; the live value must be `<= 31`.
+  `XamlLauncherState::IsStartVisible` before a call, unconditional jump or
+  write to `rcx`.
 
-On the first ready read, `OwnIsVisible` verifies both `IsStartWindowVisible`
-and `IsStartVisible` against their resolved addresses in the live
-`IXamlLauncherState` vtable. It calls `IsStartWindowVisible` virtually through
-the verified slot.
+`LauncherFromOuter` reads the live vtable at `outer + hotkeyOffset` and checks
+for the pre-hook addresses of `Dismiss`, `ShowStartView`, `OnStartButtonPressed`
+and `XamlLauncher::IsVisible`. `OwnStateOf` safely reads the state pointer and
+checks the ready object's vtable for `IsStartWindowVisible` and `IsStartVisible`.
+Each check scans 32 slots and caches only the most recently verified pointer.
+A different pointer is checked again. `OwnIsVisible` rereads the slot before calling
+`IsStartWindowVisible`. Safe reads check `flag <= 1` and `internal <= 31` on
+every read. An unreadable field, out-of-range value or vtable mismatch revokes
+the layout and hook gates, withdraws capability and restores the native path.
 
 A read that is not ready refuses the command and leaves the cached direction
 alone, including the resync after a forwarded `Show`/`Dismiss`. If symbol
@@ -73,10 +81,9 @@ thread fail-fasts `explorer.exe` (`0xC0000409` at `twinui+0x1BB010`).
   click-away Hide proves the thread. `Dismiss`/`ShowStartView` never adopt.
 - The worker waits on the channel and posts `WM_APP+0x5A`; the WndProc calls the
   launcher with an empty stack. Never call from a hook frame.
-- Shutdown is an order: worker joined `INFINITE`, the one published window
-  destroyed on its owner thread with `SendMessage(kExecTeardownMessage)` (no
-  window-gone event exists), then the class unregistered under `&__ImageBase`
-  and the channel closed last. `ERROR_CLASS_ALREADY_EXISTS` is a failure.
+- Shutdown joins the worker before owner-thread window teardown. The worker
+  join can wait for `HookSymbols`; window teardown and drain waits are bounded.
+  See [lifecycle.md](lifecycle.md). `ERROR_CLASS_ALREADY_EXISTS` is a failure.
 
 ## One decision, one executor
 

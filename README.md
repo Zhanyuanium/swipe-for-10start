@@ -25,6 +25,7 @@ By Zhanyuanium, distributed as a Windhawk mod.
   and Windows handles opening and closing Start as usual.
   After switching ExplorerPatcher to the Windows 10 Start, restart Explorer and
   StartMenuExperienceHost, or sign out and back in, so the mod can load.
+- **x86-64.** ARM64 is not supported; the mod stays inactive at load.
 - **Windhawk**.
 - A touchscreen or pen. (The mouse is deliberately not used for these
   gestures.)

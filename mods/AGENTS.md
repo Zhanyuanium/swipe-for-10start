@@ -3,7 +3,7 @@
 
 ## Members
 
-swipe-for-10start.wh.cpp (0.9.0): the shipping mod. One image, installed once, loaded into `StartMenuExperienceHost.exe` (namespace `start`) and `explorer.exe` (namespace `bridge`); `Wh_ModInit` picks one role table from the host executable name, and the other half's hooks, threads and handles never exist there. Settings: `AnimationStyle` (`Windows 11` / `Windows 10` damping), `GestureStartSpeedPercent` (0-300), `CommitDistancePercent` (1-50, default 10, one value on every axis), `DiagnosticTrace` (default false), all read into atomics at init and on change.
+swipe-for-10start.wh.cpp (0.9.1): the shipping mod. One image, installed once, loaded into `StartMenuExperienceHost.exe` (namespace `start`) and `explorer.exe` (namespace `bridge`); `Wh_ModInit` declines non-x86-64 hosts before choosing a role. Settings: `AnimationStyle` (`Windows 11` / `Windows 10` damping), `GestureStartSpeedPercent` (0-300), `CommitDistancePercent` (1-50, default 10, one value on every axis), `DiagnosticTrace` (default false), all read into atomics at init and on change.
 swipe_ipc_shared.h: the channel. One section of 240 bytes and five events, every record a seqlock with its own counter, every offset a `static_assert`, magic `0x53333053`.
 start-menu-touch-gesture-probe.wh.cpp: the early gesture-source experiment; refuses new hooks from `BeforeUninit` and keeps its handles when the scan thread does not join.
 msgprobe.wh.cpp: pointer messages and `GetPointerInfo` ownership; writes `msgprobe.log` under `Wh_GetModStoragePath` and joins its poller.
@@ -16,22 +16,22 @@ inputprobe.wh.cpp: the Raw Input dump into `inputprobe.log`; never enable it bes
   The executor (`bridge`) owns the launcher read, the one toggle dispatch and the
   non-touch triggers. The shell owns every visual transition; neither half writes
   launcher state.
-- **Launcher read and runtime layout.** `XamlLauncher::s_pLauncher` is resolved
+- **Launcher read.** `XamlLauncher::s_pLauncher` is resolved
   by symbol (outer object); `+hotkeyOffset` (`+0x18` on reference) is the
   `IXamlLauncher`; `[+stateOffset]` (`+0x160`) is the `IXamlLauncherState`,
-  ready when `> 0x10000` (constructor sentinel `0x100`). On the first ready
-  read, `OwnIsVisible` verifies `IsStartWindowVisible` and `IsStartVisible`
-  against their resolved addresses in the live vtable, then calls virtually
-  through the `IsStartWindowVisible` slot. Readiness is re-checked at every
-  read, including the post-call resync.
+  ready when `> 0x10000` (constructor sentinel `0x100`). `LauncherFromOuter`
+  checks four launcher entries, and `OwnStateOf` safely reads the state pointer
+  and checks both visibility entries. Each bounded vtable scan caches only the
+  last verified pointer. `OwnIsVisible` rereads the verified slot before calling.
 - **Runtime layout verification.** `InstallExplorerHooks` first resolves all
   15 `twinui.pcshell.dll` symbols address-only, outside the install lock.
   `Wh_Disasm` cross-checks `stateOffset` (`Dismiss` and `IsVisible`) and
   `hotkeyOffset` (`outerStateOffset == hotkeyOffset + stateOffset`); it
-  pattern-matches `shellOpenFlagOffset` and `internalStateOffset`, whose live
-  values must be `<= 1` and `<= 31`. Only a verified layout gets the 11 hooks
-  under the lock. An install-time layout mismatch leaves capability 0 and
-  the shell's path (`exec launcher layout unverified native=1`).
+  pattern-matches `shellOpenFlagOffset` and `internalStateOffset`. The patterns
+  require x86 disassembly. Only a verified layout gets the 11 hooks under the
+  lock. Safe live reads check `flag <= 1` and `internal <= 31` every time.
+  A failed read, range check or live vtable check revokes the layout and
+  capability, restoring the shell path.
 - **One symbol attempt.** `HookSymbols` runs on the executor worker, never in a
   hook, once per module per install; a false result is terminal
   (`attempts=1`). The Start root hook (`StartUI::App::PrepareRootElement`) is
@@ -72,15 +72,13 @@ inputprobe.wh.cpp: the Raw Input dump into `inputprobe.log`; never enable it bes
   on. Cap 20,000 lines; the cut uses its own `FILE_WRITE_DATA` handle and the
   line goes through a `FILE_APPEND_DATA` handle (both bits writes at offset 0).
   One `WriteFile` per line; formatting truncates (`_TRUNCATE`).
-- **Unload proofs.** `BeforeUninit` withdraws the peer and signals the stop.
-  Normal unload joins each owned thread before window teardown. `Uninit`
-  destroys the one published window on its owner thread (directly, or
-  `SendMessage(kExecTeardownMessage)`; no window-gone event exists), unregisters
-  the fixed class under `&__ImageBase`, then closes the channel. The Start side
-  requires the UI-turn count, the registration count and one acknowledged empty
-  turn; a frame on the stack defers the teardown. If a proof cannot be obtained,
-  `BlockUnload` / `BlockBridgeUnload` pin the image via
-  `GET_MODULE_HANDLE_EX_FLAG_PIN`, log the reason and return.
+- **Unload proofs.** `BeforeUninit` withdraws availability and signals the stop.
+  Worker joins are unbounded because `HookSymbols` cannot be cancelled.
+  `Uninit` tears down windows on their owner threads; the private windows ignore
+  `WM_CLOSE`, `WM_DESTROY` and `WM_QUIT`. UI messages, drain and callback waits
+  are bounded. Start checks XAML revocation HRESULTs and retries failures.
+  Log failed proofs and skip only the releases that depend on them; never
+  retain the image.
 - **Channel validation.** The executor accepts show 1/11/16 with flags under
   `0x8|0x4`, dismiss 1/6 with no flags, cancel 0/0; anything else is refused,
   never clamped. The producer checks the same vocabulary and passes an
