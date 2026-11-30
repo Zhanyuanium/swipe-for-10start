@@ -10,12 +10,13 @@ docs/ - technical documentation (architecture, input, gesture, animation, geomet
 <config>
 README.md - user-facing quick start (English; README.zh-CN.md is the Chinese page)
 CHANGELOG.md - release history: one row per tag with the channel size it shipped (CHANGELOG.zh-CN.md is the Chinese page)
+LICENSE - MIT, matching the store's `@license`
 .gitignore - Windhawk/MSVC build outputs and local logs
 </config>
 
 Laws: measure before designing · one data source per claim · docs and code move together
 
-## What ships (0.8.6, one mod)
+## What ships (0.9.0, one mod)
 
 One mod, two processes. `mods/swipe-for-10start.wh.cpp` is installed once and
 loaded into `StartMenuExperienceHost.exe` (namespace `start`) and into
@@ -52,10 +53,15 @@ launcher entry proved it, and a close finds the callable `Dismiss`). A Hide neve
 adopts; `ShowStartView`/`Dismiss` never adopt and never prove.
 
 Launcher symbols are resolved once per module per install, on the executor
-worker, never in a hook. `HookSymbols` blocks on Windhawk's PDB fetch (measured
-up to 571 s); a false result is terminal (`attempts=1`) and every trigger stays
-native. The fixed `twinui.pcshell.dll` version is checked before that attempt,
-so an unsupported build never downloads a PDB.
+worker, never in a hook. `HookSymbols` resolves all 15 `twinui.pcshell.dll`
+addresses outside the install lock; Windhawk's PDB fetch can block (measured up
+to 571 s). `Wh_Disasm` cross-checks `state` and `hotkey` and pattern-matches
+`flag` and `internal`; only a verified layout gets the 11 hooks. A false
+symbol result is terminal (`attempts=1`), and either install failure leaves
+every trigger native. Live reads sanity-check `flag <= 1` and `internal <= 31`.
+`OwnIsVisible` verifies `IsStartWindowVisible` and `IsStartVisible` in the live
+state vtable on the first ready read, then calls through the verified
+`IsStartWindowVisible` slot.
 
 A press is recovered, not guaranteed. The bridge reads the controller's
 published direction: `closing` makes the press an open, `open` makes it a close.
@@ -147,11 +153,11 @@ sessions with captured numbers.
 - The trace is a setting. Every decision line calls `Wh_Log`; the file is
   written only while `DiagnosticTrace` is on, one file per role, capped at
   20,000 lines. The smoke requires it and prints the command that enables it.
-- The mod image is not pinned. Unloading joins the two owned threads, sends the UI
-  teardown to the module's own hidden window on the XAML UI thread, then requires
-  the UI-turn count, the registration count and one acknowledged empty turn. A
-  frame on the stack defers the teardown until it returns; a proof that cannot be
-  obtained blocks the unload.
+- Normal unload joins the owned threads, sends the UI teardown to the module's
+  own hidden window on the XAML UI thread, then requires the UI-turn count, the
+  registration count and one acknowledged empty turn. A frame on the stack
+  defers the teardown until it returns. If a proof cannot be obtained, pin the
+  image with `GET_MODULE_HANDLE_EX_FLAG_PIN`, log the reason and return.
 - Docs and code move together. Update this header, the L2 map and the L3 header
   of the file you changed.
 

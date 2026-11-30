@@ -5,10 +5,11 @@
 screenshot.ps1: full-screen PNG in physical pixels; sets per-monitor-v2 DPI
 awareness first, or a 200 % display captures a quarter of the screen.
 make_store_mods.ps1: writes the self-contained source into `dist/<profile>/`.
-Both profiles inline `swipe_ipc_shared.h` (under a `-Wunused-const-variable`
-pragma), drop `-I`, and replace the `==WindhawkModReadme==` body with both
-READMEs. `store` (default) also drops `-Wall`/`-Wextra`, adds the collection
-metadata and runs `source meta --strict`; `local` keeps the warnings.
+Both profiles replace stale `.wh.cpp` files, write LF line endings, inline
+`swipe_ipc_shared.h` (under a `-Wunused-const-variable` pragma), drop `-I`, and
+replace the `==WindhawkModReadme==` body with both READMEs. `store` (default)
+also drops `-Wall`/`-Wextra`, adds the collection metadata and runs
+`source meta --strict`; `local` keeps the warnings.
 install_mods.ps1: builds `local`, installs and enables
 `local@swipe-for-10start` (`mod install` leaves a disabled mod disabled), restarts
 the menu host unless `-SkipRestart`; `-All` adds the probes. Needs elevation.

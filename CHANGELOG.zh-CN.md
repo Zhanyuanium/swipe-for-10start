@@ -6,6 +6,7 @@ tag 就是一次发布。`v0.6.2` 及之前它标注一起发布的两个模组�
 
 | Tag | Start | Bridge | 通道 | 内容 |
 |---|---:|---:|---:|---|
+| `v0.9.0` | 0.9.0 | — | 240 B | 答复维护者审查：移除单版本与固定 RVA 强锁，改为 15 个 `twinui.pcshell.dll` 符号两阶段挂钩、`Wh_Disasm` 运行时布局提取与虚表校验；修复多项开合边缘缺陷、卸载失败改为固定映像返回、直接链接 `-ldwmapi -lwinmm`、补齐 MIT `LICENSE` 并清理打包产物 |
 | `v0.8.6` | 0.8.6 | — | 240 B | 答复第五轮审查并加一轮独立审计：桥只在 shell 的 Explorer 里运行且能挺过其重启、心跳不再被手写笔悬停中断、关闭中的点击只在开始菜单或桌面反向、以及两侧十余处生命周期与顺序缺陷 |
 | `v0.8.5` | 0.8.5 | — | 240 B | 答复商店的第四轮审查：经典开始菜单门读 EP 真正写入的值、冻结宿主的 claim 会到期、去掉打开时的 scroller 调查、指南写清不支持镜像的真实代价 |
 | `v0.8.4` | 0.8.4 | — | 240 B | 答复商店的第二轮审查：被证明的执行器线程、没有存活进程就不吞按键、hook 帧与 teardown 不先于镜像释放、接管改为转发 |
@@ -26,6 +27,31 @@ tag 就是一次发布。`v0.6.2` 及之前它标注一起发布的两个模组�
 | `v0.1.0` | 0.6.5 | 0.3.0 | — | legacy 开始菜单触摸手势：下拉关闭与边缘划入跟随手指 |
 
 `—` 表示该次发布早于共享内存通道。
+
+## v0.9.0 — 移除单版本强锁，改为运行时布局校验
+
+Windhawk `@version` 0.9.0。通道未变（`SingleMod6_`，240 字节）。
+
+- **移除单版本与固定 RVA 强锁。** 删除 `kTwinuiReferenceVersion`、`ModuleFixedFileVersion`、
+  全部 13 个参考 RVA 以及硬编码的 `vtable+0x70` 槽位。`InstallExplorerHooks` 改为两阶段：
+  先在 `g_explorerSymbolLock` 锁外仅按地址解析 15 个 `twinui.pcshell.dll` 符号，再直接对
+  模块原始代码运行 `Wh_Disasm` 提取 4 个私有成员偏移（`state` 与 `hotkey` 交叉校验，跟踪
+  前向分支与寄存器覆盖及零寄存器清零），全部通过后再加锁注册并应用 11 个 hook（任一注册
+  或应用失败时完整回滚）。
+- **虚表校验与运行时合理性检查。** `OwnIsVisible` 首次读到就绪的 `IXamlLauncherState` 时
+  在真实虚表中核验 `IsStartWindowVisible` 与 `IsStartVisible` 并通过虚表槽调用；运行时同
+  时校验 `flag <= 1` 与 `internal <= 31`，异常时立即撤回能力并安全退回系统原生路径。
+- **锁外符号解析与卸载失败固定映像。** 两端 `HookSymbols` 均移出安装锁，避免下载 PDB 期间
+  `BeforeUninit` 卡在锁上；`BlockUnload` / `BlockBridgeUnload` 改为使用
+  `GET_MODULE_HANDLE_EX_FLAG_PIN` 固定模块、记录日志并返回，不再用 `Sleep(INFINITE)` 挂死
+  Windhawk 的卸载线程。
+- **开合边缘缺陷修复与工程清理。** 外部接管合并待取消的 dismiss 与 show 为单次
+  `Cancel(target=0)` 并静音按住的手指；`menu-changed` 跳过关闭后恢复屏外面板；为
+  `unconfirmedRepair` 补活手势保护；输入线程优先处理 cloak 与队列 `WM_INPUT` 再跑截止任务；
+  attach 取消先于 epoch 递增；`OpenProcess` 增加失败退避与已退出 PID 锁存；`ClickAwayReopensNow`
+  校验当前 Explorer PID；`kExecProbeTimer` 触发后清零 `g_pendingShowSeq`；加固
+  `DrainExecutorThread`；改为直接链接 `-ldwmapi -lwinmm`；补齐 MIT `LICENSE`，打包脚本自动
+  清理旧产物并统一 LF 换行。
 
 ## v0.8.6 — 答复第五轮审查与一轮独立审计
 

@@ -15,13 +15,13 @@ pinned; the measured layouts and their dates are in
 
 | File | Topic |
 |---|---|
-| [architecture.md](architecture.md) | The launcher read and the pin, the executor thread, the gate, the press queue, the command outcomes, and the measured open/close timings. |
+| [architecture.md](architecture.md) | The launcher read and runtime layout verification, the executor thread, the gate, the press queue, the command outcomes, and the measured open/close timings. |
 | [input.md](input.md) | Why Raw HID, the report decode and contact identity, release detection, and what wakes the input thread. |
 | [gesture.md](gesture.md) | The `Progress` model, the dismiss/reveal/grab sessions, the 24 DIP claim, the close record, the gates and the settle ownership. |
 | [animation.md](animation.md) | The settle spring, the duration plan, start speed, the close shape, the coast and interruption. |
 | [geometry.md](geometry.md) | The snapshot, the trail and band, the axis probe, the deferred apply and the scroll survey. |
 | [ipc.md](ipc.md) | The 240-byte channel: names, layout, every record, admission, expiry and the capability word. |
-| [lifecycle.md](lifecycle.md) | The unload order of both roles and the proofs that block it. |
+| [lifecycle.md](lifecycle.md) | The unload order of both roles and the proofs that pin the image on failure. |
 | [testing.md](testing.md) | The build gate, the smoke, the harness checks, the producers and the trailing-edge evidence. |
 | [development.md](development.md) | The local build, the elevated install, the compile check and the store build. |
 | [limits.md](limits.md) | Every measured limit, the hardware still owed, and the unmeasured layouts. |

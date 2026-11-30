@@ -7,6 +7,7 @@ pair that shipped before the merge.
 
 | Tag | Start | Bridge | Channel | What it is |
 |---|---:|---:|---:|---|
+| `v0.9.0` | 0.9.0 | — | 240 B | maintainer review answered: single-build version/RVA pin removed in favor of 15 `twinui.pcshell.dll` symbols, two-phase hook install, `Wh_Disasm` runtime layout extraction and vtable verification; edge-case open/close fixes, pin-on-failed-unload, direct `-ldwmapi -lwinmm` linkage, MIT `LICENSE` and clean store packaging |
 | `v0.8.6` | 0.8.6 | — | 240 B | the fifth review answered and an independent audit: the bridge runs only in the shell's Explorer and survives its restart, the heartbeat no longer stalls on pen hover, a click during a close only reverses on Start or the desktop, and a dozen lifetime and ordering defects behind both halves |
 | `v0.8.5` | 0.8.5 | — | 240 B | the fourth review answered: the classic-Start gate reads the value ExplorerPatcher writes, a frozen host's claim expires, the open-time survey is gone, the guides state the real cost of an unsupported build |
 | `v0.8.4` | 0.8.4 | — | 240 B | the collection's second review answered: a proven executor thread, a press never swallowed without a live process, hook frames and teardown that outlive the image, takeovers forwarded |
@@ -27,6 +28,38 @@ pair that shipped before the merge.
 | `v0.1.0` | 0.6.5 | 0.3.0 | — | legacy Start touch gestures: swipe-to-dismiss and edge-swipe-to-open follow the finger |
 
 `—` means the release predates the shared-memory channel.
+
+## v0.9.0 — runtime layout verification without a single-build pin
+
+Windhawk `@version` 0.9.0. No channel change (`SingleMod6_`, 240 bytes).
+
+- **No single-build version or RVA pin.** Removed `kTwinuiReferenceVersion`,
+  `ModuleFixedFileVersion`, all 13 reference RVAs and the hardcoded `vtable+0x70`
+  slot. `InstallExplorerHooks` now resolves all 15 `twinui.pcshell.dll` symbols
+  address-only outside `g_explorerSymbolLock`, extracts the four private offsets
+  (`state`, `hotkey`, `flag`, `internal`) directly from in-module code with
+  `Wh_Disasm` (cross-checking `state` and `hotkey`, tracking branch/register
+  clobbers and zeroed-register clears), and registers/applies the 11 hooks only
+  after verification succeeds (with full rollback on hook failure).
+- **Live vtable verification and runtime sanity checks.** `OwnIsVisible`
+  verifies both `IsStartWindowVisible` and `IsStartVisible` in the live
+  `IXamlLauncherState` vtable on first ready read and dispatches virtually
+  through that slot; live reads also sanity-check `flag <= 1` and
+  `internal <= 31`, revoking capability and falling back to native on mismatch.
+- **Non-blocking symbol locks and pin-on-failed-unload.** `HookSymbols` runs
+  outside both symbol locks so `BeforeUninit` does not stall on lock
+  acquisition during a PDB download. `BlockUnload` and `BlockBridgeUnload` now
+  pin the image with `GET_MODULE_HANDLE_EX_FLAG_PIN`, log and return instead of
+  blocking Windhawk's unload thread in `Sleep(INFINITE)`.
+- **Open/close edge cases and cleanup.** Merged external-intent dismiss+show
+  cancels into a single `Cancel(target=0)` and muted held fingers; restored
+  off-screen panels on `menu-changed` skips; guarded `unconfirmedRepair` against
+  live drags; prioritized cloak and queued `WM_INPUT` ahead of deadline work;
+  ordered attach cancel before epoch bump; added `OpenProcess` retry backoff and
+  dead-PID latching; added Explorer PID check to `ClickAwayReopensNow`; cleared
+  `g_pendingShowSeq` on probe fire; hardened `DrainExecutorThread`; linked
+  `-ldwmapi -lwinmm` directly; added MIT `LICENSE` and cleaned `dist/` output
+  with uniform LF line endings.
 
 ## v0.8.6 — the fifth review and an independent audit
 

@@ -1,6 +1,6 @@
 # Architecture — one controller, one executor
 
-> Mod 0.8.6: one source, two process halves. Channel 240 B, no product version
+> Mod 0.9.0: one source, two process halves. Channel 240 B, no product version
 > word (`SingleMod6` namespace). Measured on the machine in `../AGENTS.md`.
 
 ## What ships
@@ -22,25 +22,42 @@ An enable or update attaches to a running host through `Wh_ModAfterInit`, a
 registered message and a targeted `WH_GETMESSAGE` hook that takes the same
 `Window::Current().Content()` attach path as `PrepareRootElement`.
 
-## The launcher read and the pin
+## The launcher read and runtime layout verification
 
-`twinui.pcshell.dll + 0x95F0E8` holds `XamlLauncher::s_pLauncher`, the outer
-object. The `IXamlLauncher` subobject is `outer + 0x18`; its `[+0x160]` is the
-live `IXamlLauncherState`, ready when `> 0x10000` (constructor sentinel `0x100`;
+`XamlLauncher::s_pLauncher` (resolved by symbol in `twinui.pcshell.dll`) holds
+the outer object. The `IXamlLauncher` subobject is `outer + hotkeyOffset`
+(`+0x18` on the reference build); its `[+stateOffset]` (`+0x160`) is the live
+`IXamlLauncherState`, ready when `> 0x10000` (constructor sentinel `0x100`;
 zero means no state). Using the outer pointer returns `0x80070490`
 (`ERROR_NOT_FOUND`), which was the observed failed first show.
 
-Reference RVAs on the pinned image: `ShowStartView` `+0xF6EC0`, `Dismiss`
-`+0x25A060`, `IsVisible` `+0x1F6790`; state vtable `+0x38` Show, `+0x40`
-`DismissStartAndCortana`, `+0x68` `IsVisible`, `+0x70` `IsStartWindowVisible`.
-A read that is not ready refuses the command and leaves the cached direction
-alone, including the resync after a forwarded `Show`/`Dismiss`.
+`InstallExplorerHooks` has two phases. `HookSymbols` resolves all 15
+`twinui.pcshell.dll` symbols as addresses only, outside `g_explorerSymbolLock`.
+`Wh_Disasm` extracts and verifies the layout from those addresses. Only after
+verification passes does the installer take the lock, recheck `g_disabled`,
+and queue the 11 hooks for `Wh_ApplyHookOperations()`.
 
-The pin is one identity: fixed file version **10.0.26100.10068** read from the
-mapped image's `RT_VERSION` (not its path), and all 13 named symbols at the
-reference RVAs. Another image is refused before `HookSymbols`, so no PDB is
-fetched: `exec launcher layout unverified ... native=1 reason=version|rva`. The
-verified image logs `exec launcher layout verified ... native=0`.
+- **`stateOffset`** (`+0x160`): extracted from both `XamlLauncher::Dismiss` and
+  `XamlLauncher::IsVisible`, required to match.
+- **`hotkeyOffset`** (`+0x18`): extracted from `XamlLauncher::OnHotkeyInvoke` and
+  cross-checked against `outerStateOffset == hotkeyOffset + stateOffset`.
+- **`shellOpenFlagOffset`** (`+0x161`): pattern-matched from the adjacent
+  `cmp/mov byte ptr [reg+disp], 0` pair in `OnHotkeyInvoke`; the live flag must
+  be `<= 1`.
+- **`internalStateOffset`** (`+0x28`): pattern-matched in
+  `XamlLauncherState::IsStartVisible`; the live value must be `<= 31`.
+
+On the first ready read, `OwnIsVisible` verifies both `IsStartWindowVisible`
+and `IsStartVisible` against their resolved addresses in the live
+`IXamlLauncherState` vtable. It calls `IsStartWindowVisible` virtually through
+the verified slot.
+
+A read that is not ready refuses the command and leaves the cached direction
+alone, including the resync after a forwarded `Show`/`Dismiss`. If symbol
+resolution or disassembly verification fails, hooks are not applied and every
+trigger stays native. The layout probe logs `exec launcher layout unverified ...
+native=1` on refusal or `exec launcher layout verified native=0 state=...
+hotkey=... flag=... internal=...` on success.
 
 ## The executor thread
 

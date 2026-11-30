@@ -21,13 +21,21 @@
   failed load for four hours (one minute for a mod loaded later), so a boot
   without the symbol server stays passive after the network returns. The same
   call delays the unload's join.
-- **The private launcher layout is version-locked.** Before any symbol work the
-  mapped image's fixed version is read from `RT_VERSION`; a version other than
-  `10.0.26100.10068` is refused on the spot (`skipped=version`, no PDB fetch), and
-  only a matching version reaches the fetch, where all 13 names must resolve at
-  the reference RVAs. A monthly update needs a new reference check, not a sentinel
-  probe.
-- **The launcher must be attached.** `[outer+0x18+0x160] > 0x10000`; zero means no
+- **Each DLL build pays the first PDB fetch.** There is no version pin before
+  symbol resolution: the first load of each `twinui.pcshell.dll` build fetches its
+  PDB if it is not already in Windhawk's cache, even if layout verification later
+  refuses the hooks.
+- **The private launcher layout is verified at runtime.** After all 15
+  `twinui.pcshell.dll` symbols resolve, `Wh_Disasm` extracts four private member
+  offsets and cross-checks `state` and `hotkey` before hooks are applied. If a
+  Windows update changes the disassembly patterns or symbol signatures enough
+  to break the checks, every press stays native (`native=1` for a layout refusal).
+- **Earlier visibility hooks can prevent installation.** If another mod hooks
+  `XamlLauncher::IsVisible` or `XamlLauncherState::IsStartVisible` first,
+  `Wh_Disasm` sees a foreign jump at entry and the layout probe leaves every
+  press on the native path.
+- **The launcher must be attached.** `[outer+hotkey+state] > 0x10000`
+  (`hotkey=+0x18`, `state=+0x160` on the reference build); zero means no
   `IXamlLauncherState`, and the constructor's sentinel is `0x100`. A first open
   after a fresh logon can be refused; the shell's own gesture then opens the menu
   and creates the executor window for the next press.

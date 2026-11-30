@@ -6,7 +6,8 @@
 The collection accepts exactly one self-contained `mods/<id>.wh.cpp` per PR and
 rejects a `@compilerOptions` containing a double quote. The repo source includes
 `swipe_ipc_shared.h`, so `tools/make_store_mods.ps1` generates the submittable
-file (`dist/` is ignored, never hand-edited):
+file (`dist/` is ignored, never hand-edited). Both profiles replace any existing
+`.wh.cpp` files in their output directory and write LF line endings:
 
 | Change | Why |
 |---|---|
@@ -15,8 +16,8 @@ file (`dist/` is ignored, never hand-edited):
 | `==WindhawkModReadme==` body replaced by `README.md` + `---` + `README.zh-CN.md` | the store page and the installed mod show the same bilingual guides; the condensed block in `mods/` never ships |
 | `@github`, `@license MIT`, `@homepage` added | `@github` is required and must equal the PR author's login |
 
-Everything else — code, version, `@include`, `@architecture` — is the repo source
-verbatim, so the submitted file and `mods/` cannot drift apart.
+Everything else — code, version, `@include`, `@architecture` — comes from the
+repo source, so the submitted file and `mods/` cannot drift apart.
 
 Two source constraints come from the collection's scripts, not Windhawk:
 `extract_mod_symbols.py` reads a hook name only where the entry carries it as a
@@ -40,7 +41,7 @@ Checks before opening the PR:
 2. `pwsh -File tools/make_store_mods.ps1 -Profile local`, then compile that file
    with `-Wall -Wextra -fsyntax-only` and no `-I`; it must be silent.
 3. `get_mod_symbols(...)` from `.github/extract_mod_symbols.py` must print one
-   name under `startui.dll` and thirteen under `twinui.pcshell.dll`.
+   name under `startui.dll` and fifteen under `twinui.pcshell.dll`.
 4. The collection's validator must report zero errors and zero review items.
 5. The PR body keeps the `## Mod authorship` section, and `@github` matches the PR
    author's login.

@@ -8,8 +8,8 @@ store submission or for a local install.
 The mod ships as one source and shares `mods/swipe_ipc_shared.h`, which neither
 the store nor a Windhawk install can resolve: a pull request adds exactly one
 self-contained `mods/<id>.wh.cpp`, and Windhawk compiles the installed file from
-stdin with no repository beside it. This script produces that one file and
-changes nothing else. Two profiles:
+stdin with no repository beside it. This script replaces the output directory's
+`.wh.cpp` files with that one source, using LF line endings. Two profiles:
 
 - `store` (the default) is the `ramensoftware/windhawk-mods` submission. Each
   `#include "..."` of a local header is replaced by the header body, inside a
@@ -40,6 +40,7 @@ The `windhawk-cli` executable used for `source meta --strict`. Default: a
 
 .PARAMETER OutDir
 Where the generated `.wh.cpp` files are written. Default `dist/<profile>`.
+Existing `.wh.cpp` files in this directory are removed before generation.
 
 .EXAMPLE
 pwsh -File tools/make_store_mods.ps1
@@ -98,15 +99,15 @@ foreach ($path in @($readmeEnPath, $readmeZhPath)) {
         throw "missing README for the WindhawkModReadme block: $path"
     }
 }
-$readmeBlock = [IO.File]::ReadAllText($readmeEnPath) +
+$readmeBlock = ([IO.File]::ReadAllText($readmeEnPath) +
     "`n`n---`n`n" +
-    [IO.File]::ReadAllText($readmeZhPath)
+    [IO.File]::ReadAllText($readmeZhPath)) -replace '\r\n?', "`n"
 # The mod page carries both languages in one block, so the repository's
 # language-switch line would be a dead link there. Drop that first line (and the
 # blank line after it) from each guide; the repo pages keep their own.
 $readmeBlock = [regex]::Replace(
     $readmeBlock,
-    '(?m)^(\*\*English\*\* \| \[简体中文\]\([^)]*\)|\[English\]\([^)]*\) \| \*\*简体中文\*\*)\r?\n\r?\n',
+    '(?m)^(\*\*English\*\* \| \[简体中文\]\([^)]*\)|\[English\]\([^)]*\) \| \*\*简体中文\*\*)\n\n',
     '')
 # The mod page has no repository beside it, so the demo images need absolute
 # URLs; the repository guides keep the relative ones.
@@ -120,18 +121,20 @@ $cli = $null
 if ($isStore) { $cli = Resolve-WindhawkCli }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+Get-ChildItem -LiteralPath $OutDir -Filter '*.wh.cpp' -File -Force |
+    ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force }
 
 foreach ($mod in $modsToBuild) {
     $source = Join-Path $mods $mod.File
-    $text = Get-Content -LiteralPath $source -Raw
+    $text = (Get-Content -LiteralPath $source -Raw) -replace '\r\n?', "`n"
 
     # -- inlined headers, silenced for the half of the contract this side ignores
     $inlined = New-Object System.Collections.Generic.List[string]
-    foreach ($m in [regex]::Matches($text, '(?m)^#include\s+"([^"]+)"\s*$')) {
+    foreach ($m in [regex]::Matches($text, '(?m)^#include[ \t]+"([^"]+)"[ \t]*$')) {
         $name = $m.Groups[1].Value
         $path = Join-Path $mods $name
         if (-not (Test-Path $path)) { throw "missing header $name beside $source" }
-        $body = (Get-Content -LiteralPath $path -Raw) -replace '(?m)^#pragma once\r?\n', ''
+        $body = (Get-Content -LiteralPath $path -Raw) -replace '(?m)^#pragma once(?:\r\n?|\n)', ''
         $block = @"
 // ---- begin $name (inlined: the store takes one self-contained file) ----
 // The shared contract defines the vocabulary for both sides. This file is one
@@ -142,7 +145,7 @@ $($body.TrimEnd())
 #pragma clang diagnostic pop
 // ---- end $name ----
 "@
-        $inlined.Add($block)
+        $inlined.Add(($block -replace '\r\n?', "`n"))
         $text = $text.Replace($m.Value, "@@INLINE_$($inlined.Count - 1)@@")
     }
     for ($i = 0; $i -lt $inlined.Count; $i++) { $text = $text.Replace("@@INLINE_$i@@", $inlined[$i]) }
@@ -157,7 +160,7 @@ $($body.TrimEnd())
                 }) -join ' '
             if ($opts -match '"') { throw "quoted compiler option left in $($mod.File): $opts" }
             if (-not $opts) { return '' }
-            $m.Groups[1].Value + $opts + "`r"
+            $m.Groups[1].Value + $opts
         }.GetNewClosure())
 
     # -- the shipped readme is README.md + separator + README.zh-CN.md. Replace
@@ -176,10 +179,9 @@ $($body.TrimEnd())
     if ($endIndex -lt 0) {
         throw "$($mod.File): the readme end marker precedes the start marker"
     }
-    $newline = if ($text.Contains("`r`n")) { "`r`n" } else { "`n" }
     $prefix = $text.Substring(0, $startIndex + $readmeStart.Length)
     $suffix = $text.Substring($endIndex)
-    $readmeBody = $newline + '/*' + "`n" + $readmeBlock + "`n" + '*/' + $newline
+    $readmeBody = "`n/*`n" + $readmeBlock + "`n*/`n"
     $text = $prefix + $readmeBody + $suffix
 
     if ($isStore) {
@@ -191,7 +193,7 @@ $($body.TrimEnd())
             '// ' + $pair[0].PadRight(16) + ' ' + $pair[1]
         }
         $text = [regex]::Replace($text, '(?m)^(//\s+@author\s+.*)$', {
-                param($m) $m.Groups[1].Value.TrimEnd() + "`r`n" + ($extra -join "`r`n")
+                param($m) $m.Groups[1].Value.TrimEnd() + "`n" + ($extra -join "`n")
             }.GetNewClosure())
     }
 

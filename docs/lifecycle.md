@@ -4,16 +4,18 @@
 
 ## The rule
 
-The image is **not pinned** and there is no instance guard: every role must leave
-no thread and no reachable callback behind before `Wh_ModUninit` returns. A fresh
-DLL starts clean and a re-enable loads a fresh image. A bounded wait followed by
-"success" is not a proof: a thread, a delegate or an owner-window teardown that
-cannot be proved gone **blocks the unload**.
+On a normal unload, each role proves that no thread or reachable callback
+remains before Windhawk unmaps the image. A bounded wait is not a proof. If a
+proof fails, `BlockUnload` or `BlockBridgeUnload` pins the image with
+`GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+GET_MODULE_HANDLE_EX_FLAG_PIN, ...)`, logs `unload cleanup aborted` with the
+reason and pin result, and returns. A successful pin keeps the image mapped
+until the host exits; Windhawk's unload thread is free to continue.
 
 ## Start (StartMenuExperienceHost.exe)
 
-1. `Wh_ModBeforeUninit` takes the symbol-install lock, sets `g_disabled` and
-   `g_unloading`, removes the enable-time attach hook, stops the async dismiss
+1. `Wh_ModBeforeUninit` sets `g_disabled` and `g_unloading` under
+   `g_startUIHookLock`, removes the enable-time attach hook, stops the async dismiss
    callback and withdraws the peer (`peerState=0`, `controllerDirection=0`,
    `controllerTouch=0`) before the consumer stops. It signals the stop, posts
    `WM_QUIT` as a second signal, and joins the input thread `INFINITE` — never on
@@ -22,7 +24,7 @@ cannot be proved gone **blocks the unload**.
    closes its event and the deadline timer, unregisters raw input, releases the
    1 ms timer period, cancels the pending measurement, destroys its window,
    unregisters its fixed class under `&__ImageBase` and exits. A failed unregister
-   other than `ERROR_CLASS_DOES_NOT_EXIST` blocks the unload.
+   other than `ERROR_CLASS_DOES_NOT_EXIST` pins the image.
 3. `Wh_ModUninit` sends one synchronous teardown to the module's own hidden
    message-only window on the XAML UI thread, or runs it inline when the unload
    already is that thread. `PrepareRootElement` is admitted by
@@ -38,9 +40,9 @@ cannot be proved gone **blocks the unload**.
    restores resting `Progress` and the neutral translation, resets the scroller
    watches and drops the UI-owned references.
 6. Then the UI-turn count and the registration count must be zero and one empty
-   drain must acknowledge: a missed drain blocks (`ui drain not acknowledged`),
+   drain must acknowledge: a missed drain pins (`ui drain not acknowledged`),
    because zero alone does not prove the last lease destructor returned. A
-   windowless root after a lease was ever used blocks too. The rendezvous window is
+   windowless root after a lease was ever used also pins. The rendezvous window is
    destroyed, its class unregistered, and only then are the IPC view and handles
    closed.
    An inline unload needs no drain: it runs on that UI thread and cannot dispatch
@@ -51,13 +53,13 @@ normal unload still clears every one of those objects.
 
 ## Explorer (explorer.exe)
 
-1. `Wh_ModBeforeUninit` takes the symbol-install lock, sets `g_disabled`, clears
+1. `Wh_ModBeforeUninit` sets `g_disabled` under `g_explorerSymbolLock`, clears
    `g_execReady`, recomputes `execCapable` and signals the stop. Hooks and the
-   WndProc read `g_disabled` and pass; hook application sits inside the same lock
-   as resolution, so a stop waits for a complete install or makes it refuse.
-2. `Wh_ModUninit` joins the posting worker `INFINITE`. The join stops posting, not
-   creation: the window lives on the launcher thread, created by the targeted
-   `WH_GETMESSAGE` hook or a Win/Start-button entry, never by the worker.
+   WndProc read `g_disabled` and pass. The installer checks it under the same
+   lock before applying hooks.
+2. The posting worker is joined before the window teardown. The join stops
+   posting; the window lives on the launcher thread, created by the targeted
+   `WH_GETMESSAGE` hook or a Win/Start-button entry.
 3. The published HWND is destroyed synchronously on its owner thread, directly or
    with `SendMessage(kExecTeardownMessage)`; a handler that lands on a WndProc or
    `RunPressOriginal` frame defers to that frame's outermost unwind, and the unload
@@ -69,10 +71,13 @@ normal unload still clears every one of those objects.
 
 The installed engine disables hooks, calls `Wh_ModUninit`, waits on thread call
 stacks, removes hooks and frees the library. It does not promise that a hung
-original returned and does not revoke a WndProc, so a permanently hung launcher or
-UI thread blocks a provably safe unload. Acceptance: both hosts keep running, no
-mod-owned callback is reachable, and the old DLL is gone from both module lists.
+original returned and does not revoke a WndProc. If teardown cannot be proved,
+the pin prevents unsafe unmapping. Normal-unload acceptance: both hosts keep
+running, no mod-owned callback is reachable, and the old DLL is gone from both
+module lists.
 
-**Known blocking case.** Both symbol installs call `HookSymbols`, which blocks on
-the PDB fetch. They run on the role's own thread, so the shell keeps pumping, but
-a cold fetch delays the `INFINITE` join at unload until it returns.
+**Symbol fetch.** Explorer calls `HookSymbols` outside `g_explorerSymbolLock`,
+and Start outside `g_startUIHookLock`. A PDB download cannot hold up
+`Wh_ModBeforeUninit` at the install lock: it can set `g_disabled` while the
+fetch runs, and a late resolver must recheck it before applying hooks. An
+uncancellable fetch can still delay a worker join.
