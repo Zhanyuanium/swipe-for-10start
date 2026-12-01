@@ -14,17 +14,20 @@ depend on it are skipped.
 
 Both admission readers (`RootAdmissionShared` and `ExecAdmissionShared`) are
 try-only, so a reentrant reader cannot block the owner while unload holds
-exclusive admission. Unload attempts teardown whether or not the exclusive try
-succeeds. If a handler is still on the stack, the owner defers the request and
-the sender retries before waiting for an ack. No symbol, IPC, log or
-callback-signal lock is held across the sends or ack waits. Both hook callbacks
-decrement the frame count before signalling the last exit, so the waiter
-cannot miss it.
+exclusive admission. If a handler is still on the stack, the owner defers the
+request and the sender retries before waiting for an ack. No symbol, IPC, log
+or callback-signal lock is held across the sends or ack waits. Both roles
+retry `UnhookWindowsHookEx` until it succeeds or reports
+`ERROR_INVALID_HOOK_HANDLE`. Both hook callbacks decrement the frame count
+before signalling the last exit.
 
 The Start rendezvous, executor and HID window procedures ignore `WM_CLOSE`.
-The rendezvous and executor only clear their handles on `WM_NCDESTROY` during
-their own `DestroyWindow` call. The HID pump shuts down on its stop event and
+The rendezvous and executor `WM_NCDESTROY` handlers clear the published handle
+only during owned destruction. The HID pump shuts down on its stop event and
 discards `WM_QUIT` in the message loop; it is never dispatched to a WndProc.
+An attach on a different UI thread is logged and refused while the Start
+rendezvous is still live; XAML registrations belong to the old thread and
+the rendezvous destroy message is reserved for unload.
 
 ## Start (StartMenuExperienceHost.exe)
 
@@ -37,8 +40,10 @@ discards `WM_QUIT` in the message loop; it is never dispatched to a WndProc.
    closes its event and the deadline timer, unregisters raw input, releases the
    1 ms timer period, cancels the pending measurement, destroys its window,
    unregisters its fixed class under `&__ImageBase` and exits.
-3. `Wh_ModUninit` tries `g_rootAdmissionLock` exclusively and sends teardown to
-   the XAML UI thread's rendezvous window, or runs it inline on that thread.
+3. `Wh_ModUninit` tries `g_rootAdmissionLock` exclusively. On contention, an
+   off-thread unload waits for an active UI turn to publish its rendezvous or
+   leave; `PrepareRootElement_Hook` can run native XAML under shared admission.
+   Teardown runs on the rendezvous thread, inline if already on that thread.
 4. The turn revokes `Loaded`, `SizeChanged`, `LayoutUpdated` and scroller
    `ViewChanged`, resets the composition state and restores resting `Progress`
    and neutral translation. Token removal checks the ABI HRESULT. Since the
@@ -51,6 +56,8 @@ discards `WM_QUIT` in the message loop; it is never dispatched to a WndProc.
 6. The destroy step retries failed XAML revokes on the owner thread, retaining
    the owner and token until removal succeeds. The rendezvous window stays
    live while registrations remain. Once it is destroyed, unregister its class.
+7. Release the Explorer process handle even if another cleanup proof failed.
+   `ExecProcessProbe` refuses to reopen it once unload starts.
 
 `[[clang::no_destroy]]` protects process termination when uninit is skipped; a
 normal unload clears the UI-owned objects during teardown.
@@ -62,13 +69,15 @@ normal unload clears the UI-owned objects during teardown.
    signals the worker stop. The election self-join check uses a zero-timeout
    wait and `GetThreadId` on the thread handle. Hooks and the WndProc read
    `g_disabled` and pass; the installer checks it under the same lock.
-2. Join the worker, remove the targeted `WH_GETMESSAGE` hook and drain hook
-   frames on the launcher thread.
-3. Try exclusive executor admission and send the private teardown and destroy
-   messages. The launcher thread stops timers, acknowledges teardown and
-   destroys the window. Once it is gone, unregister the class under
-   `&__ImageBase` and release the twinui reference, handles and channel as
-   their shutdown proofs allow.
+2. Join the worker and remove the targeted `WH_GETMESSAGE` hook. The launcher
+   can install its own hook; a same-process cross-thread removal probe passed.
+3. Retry exclusive `g_execAdmissionLock` with `Sleep(1)` until acquired.
+   `EnsureExecutorWindow` is its only shared taker and does not wait on the
+   unload thread under the lock. Take the window snapshot after acquisition
+   (`exec unload admission exclusive`), and hold the lock through the drain,
+   owner-thread teardown and destruction, and class unregistration under
+   `&__ImageBase`. Release the twinui reference, handles and channel as their
+   shutdown proofs allow.
 
 ## The host's boundary
 

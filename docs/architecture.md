@@ -1,6 +1,6 @@
 # Architecture — one controller, one executor
 
-> Mod 0.9.2: one source, two process halves. Channel 240 B, no product version
+> Mod 0.9.3: one source, two process halves. Channel 240 B, no product version
 > word (`SingleMod6` namespace). Measured on the machine in `../AGENTS.md`.
 
 ## What ships
@@ -22,6 +22,8 @@ The shell performs every visual transition; the mod writes no launcher state.
 An enable or update attaches to a running host through `Wh_ModAfterInit`, a
 registered message and a targeted `WH_GETMESSAGE` hook that takes the same
 `Window::Current().Content()` attach path as `PrepareRootElement`.
+An existing rendezvous on another UI thread causes the attach to be refused
+(`ui rendezvous attach refused`).
 
 ## The launcher read and runtime layout verification
 
@@ -79,10 +81,14 @@ thread fail-fasts `explorer.exe` (`0xC0000409` at `twinui+0x1BB010`).
   `Show` proposes its thread and a targeted `WH_GETMESSAGE` hook commits it;
   capability stays 0 until a Win entry, a Start-button entry or the shell's own
   click-away Hide proves the thread. `Dismiss`/`ShowStartView` never adopt.
+  When the recorded thread is corrected, `RetireSupersededWindow` uses owned
+  destruction on the old thread so `WM_NCDESTROY` clears the handle and updates
+  capability (`window-gone`), allowing creation on the corrected thread.
 - The worker waits on the channel and posts `WM_APP+0x5A`; the WndProc calls the
   launcher with an empty stack. Never call from a hook frame.
-- Shutdown joins the worker before owner-thread window teardown. The join can
-  wait for `HookSymbols`; teardown and drain have no timeout. See
+- Shutdown joins the worker, then holds exclusive executor admission through
+  drain, destruction and class unregistration. The join can wait for
+  `HookSymbols`; teardown and drain have no timeout. See
   [lifecycle.md](lifecycle.md). `ERROR_CLASS_ALREADY_EXISTS` is a failure.
 
 ## One decision, one executor

@@ -49,7 +49,8 @@ Checks before opening the PR:
    `-target x86_64-w64-mingw32` and `-target aarch64-w64-mingw32` warning-free.
 3. `get_mod_symbols(...)` from `.github/extract_mod_symbols.py` must print one
    name under `startui.dll` and fifteen under `twinui.pcshell.dll`.
-4. The collection's validator must report zero errors and zero review items.
+4. The collection's validator reports one review item, `@architecture amd64`,
+   accepted on purpose; every other item must be zero.
 5. The PR body keeps the `## Mod authorship` section, and `@github` matches the PR
    author's login.
 

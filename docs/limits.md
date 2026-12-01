@@ -1,7 +1,7 @@
 # Limits and risks
 
-> Each item is a measured limit, a shell-imposed rule or a hardware check still
-> owed.
+> Measured limits, shell and implementation constraints, and hardware checks
+> still owed.
 
 ## Shell-imposed
 
@@ -70,6 +70,14 @@
   session can read and publish every record. `peerState`, `peerTick`, `peerEpoch`,
   `peerPid` and `peerUiThread` prove a Start half is alive and which activation it
   is, not that the writer is the Start host.
+
+## Unload and liveness
+
+- **Drain coverage.** Bridge detour frames after the original returns are
+  uncounted. Without a mod window there is no `WM_NULL` drain barrier.
+- **PID reuse without a handle.** If `OpenProcess` never got a handle and
+  reported the PID dead, a retry after 1 s can read a recycled PID as alive.
+  Publishing the bridge's process creation time would distinguish the two.
 
 ## Presses and claims
 

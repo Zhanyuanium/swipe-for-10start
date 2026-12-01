@@ -59,10 +59,14 @@ collections `0x0D/0x22` (Finger) or `0x0D/0x05` carry `0x01/0x30` (X) and
 - A tracked report with no coordinates refreshes the liveness clock only when it
   asserts contact.
 - The report and collection select the X/Y logical ranges. The logical minimum's
-  sign determines how to decode the maximum and report value, so a 16-bit
-  unsigned maximum of `0xFFFF` stays 65535. Valid ranges map to pixels, then
-  window DPI maps pixels to DIP. A missing or invalid axis range drops the
-  sample (`hid sample dropped reason=invalid-axis-range`, once per device per
+  sign determines how to decode the maximum and report value. If the minimum
+  is nonnegative and the reported maximum is negative, `FindAxisRange` masks
+  that maximum to the field width (`0xFFFF` on a 16-bit axis becomes 65535).
+  The maximum must exceed the minimum; direct bounds can exceed the encoded
+  range, e.g. `0..4096` on a 12-bit axis.
+  Valid ranges map to pixels, then window DPI maps pixels to DIP. A missing or
+  invalid axis range drops the sample without claiming or refreshing the tracked
+  contact (`hid sample dropped reason=invalid-axis-range`, once per device per
   input session).
 
 On 2026-11-30, read-only `HidP_GetValueCaps` reported 16-bit axes on both

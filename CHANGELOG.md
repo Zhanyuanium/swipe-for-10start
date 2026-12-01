@@ -7,6 +7,7 @@ pair that shipped before the merge.
 
 | Tag | Start | Bridge | Channel | What it is |
 |---|---:|---:|---:|---|
+| `v0.9.3` | 0.9.3 | — | 240 B | exclusive bridge unload, HID range regression fix, executor window retirement, hook removal retries and partial-unload handle cleanup |
 | `v0.9.2` | 0.9.2 | — | 240 B | unload waits for owner-thread cleanup, with hook and XAML lifetime fixes, a latched executor death, `amd64` metadata, corrected HID axis ranges and hardened window handling |
 | `v0.9.1` | 0.9.1 | — | 240 B | collection review answered: best-effort unload (bounded waits withdrawn in v0.9.2), ARM64 build fix, live launcher and state verification, tighter offset and value checks, and recycled-PID recovery |
 | `v0.9.0` | 0.9.0 | — | 240 B | maintainer review answered: single-build version/RVA pin removed in favor of 15 `twinui.pcshell.dll` symbols, two-phase hook install, `Wh_Disasm` runtime layout extraction and vtable verification; edge-case open/close fixes, pin-on-failed-unload, direct `-ldwmapi -lwinmm` linkage, MIT `LICENSE` and clean store packaging |
@@ -30,6 +31,22 @@ pair that shipped before the merge.
 | `v0.1.0` | 0.6.5 | 0.3.0 | — | legacy Start touch gestures: swipe-to-dismiss and edge-swipe-to-open follow the finger |
 
 `—` means the release predates the shared-memory channel.
+
+## v0.9.3 — bridge unload and HID range regression
+
+Windhawk `@version` 0.9.3. No channel change (`SingleMod6_`, 240 bytes).
+
+- **Bridge unload.** Wait for exclusive executor admission and hold it through
+  drain, destruction and class unregistration so window creation cannot race unload.
+- **HID axis ranges.** Accept direct logical maxima such as 4096 on a 12-bit
+  axis, preserve unsigned `0xFFFF` recovery, and leave the contact unclaimed
+  when an invalid range drops its sample.
+- **Executor window retirement.** The retry uses owned destruction to clear
+  the old window and allow creation on the corrected launcher thread.
+- **Hook removal.** Both roles retry failed `WH_GETMESSAGE` hook removals on
+  unload; `ERROR_INVALID_HOOK_HANDLE` means the hook is already gone.
+- **Partial unload.** Start releases the Explorer process handle even if
+  other cleanup proofs fail.
 
 ## v0.9.2 — unload quiescence and HID axis ranges
 
